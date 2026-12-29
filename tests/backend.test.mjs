@@ -172,7 +172,7 @@ function manifestUris(result, tag = "") {
 test("manifest declares the v2 frontend, permissions, signed routes, and secret settings", () => {
   assert.deepEqual(Object.fromEntries(["apiVersion", "id", "name", "version", "minAppVersion", "author", "repository"]
     .map(key => [key, manifest[key]])), {
-    apiVersion: "2.0", id: "lzc-movie-youtube", name: "YouTube 订阅", version: "1.0.1",
+    apiVersion: "2.0", id: "lzc-movie-youtube", name: "YouTube 订阅", version: "1.0.2",
     minAppVersion: "1.0.8", author: "AXY520", repository: "https://github.com/AXY520/lzc-movie-youtube",
   });
   assert.deepEqual(manifest.runtime, { backend: "backend.js", frontend: { entry: "frontend.mjs", style: "style.css" } });
@@ -627,13 +627,15 @@ test("proxyStream renews stale DASH URLs on 403 and handles the host's unmarked 
   assert.equal(calls, 3);
 });
 
-test("ANDROID_VR is the fallback and progressive MP4 goes directly through the Go proxy", async () => {
+test("ANDROID and ANDROID_VR are fallbacks and progressive MP4 goes directly through the Go proxy", async () => {
   const clients = [];
   const sandbox = createSandbox((url, options) => {
     assert.match(url, /\/player/);
     const client = requestBody(options).context.client;
     clients.push(client.clientName);
-    if (client.clientName === "IOS") return json({ playabilityStatus: { status: "ERROR" } });
+    if (client.clientName === "IOS" || client.clientName === "ANDROID") {
+      return json({ playabilityStatus: { status: "ERROR" } });
+    }
     assert.deepEqual(client, { clientName: "ANDROID_VR", clientVersion: "1.61.48", deviceMake: "Oculus",
       deviceModel: "Quest 3", osName: "Android", osVersion: "12L", androidSdkVersion: 32, hl: "zh-CN", gl: "US" });
     return json(mockPlayer(clients.length, { progressive: true }));
@@ -641,10 +643,10 @@ test("ANDROID_VR is the fallback and progressive MP4 goes directly through the G
   const result = await sandbox.action("preparePlay", { videoId: VIDEO });
   assert.equal(result.mode, "mp4");
   assert.equal(result.subtitleCount, 0);
-  assert.equal((await sandbox.route(result.items[0].url)).url, CDN + "/g2/file.mp4");
+  assert.equal((await sandbox.route(result.items[0].url)).url, CDN + "/g3/file.mp4");
   sandbox.advance(1700);
-  assert.equal((await sandbox.route(result.items[0].url, { retry: { status: 401 } })).url, CDN + "/g4/file.mp4");
-  assert.deepEqual(clients, ["IOS", "ANDROID_VR", "IOS", "ANDROID_VR"]);
+  assert.equal((await sandbox.route(result.items[0].url, { retry: { status: 401 } })).url, CDN + "/g6/file.mp4");
+  assert.deepEqual(clients, ["IOS", "ANDROID", "ANDROID_VR", "IOS", "ANDROID", "ANDROID_VR"]);
 });
 
 test("invalid sidx uses an exact full fragment range without loading the video in JS", async () => {
@@ -829,4 +831,29 @@ test("live YouTube inspects and prepares real CDN sidx HLS and WebVTT captions",
   assert.match(sandbox.cache.get(vtt.key).body, /^WEBVTT\n\n\d{2}:\d{2}:\d{2}\.\d{3} --> /);
   assert.ok(sandbox.requests.some(request => /\/api\/timedtext\?.*fmt=json3/.test(request.url)));
   assert.deepEqual(await sandbox.route(vttUrl), vtt);
+});
+
+test("live YouTube plays live broadcasts via ANDROID HLS with highest preferred quality first", liveOptions, async () => {
+  const sandbox = createSandbox(fetch);
+  const liveFeed = await sandbox.action("listFeed", { tab: "explore", subFilter: "live", pageSize: 8 });
+  const liveItem = liveFeed.items.find(item => item.isLive) || liveFeed.items[0];
+  assert.ok(liveItem?.videoId, "Live explore feed returned no live streams");
+  const play = await sandbox.action("preparePlay", { videoId: liveItem.videoId });
+  assert.ok(play.ok, play.notice || play.error);
+  assert.equal(play.streamType, "hls");
+  assert.equal(play.items[0].isLive, true);
+  const master = await sandbox.route(play.items[0].url);
+  const variants = manifestUris(master);
+  assert.ok(variants.length > 0, "Live master playlist had no variants");
+  const firstRes = master.body.split("\n").find(line => line.startsWith("#EXT-X-STREAM-INF:"));
+  assert.ok(firstRes && !firstRes.includes("RESOLUTION=256x144"), "Highest preferred live variant should come before 144p");
+  const media = await sandbox.route(variants[0]);
+  const segments = manifestUris(media);
+  assert.ok(segments.length > 0, "Live media playlist had no segments");
+  const segProxy = await sandbox.route(segments[0]);
+  assert.equal(segProxy.kind, "proxyStream");
+  const segRes = await fetch(segProxy.url, { headers: segProxy.headers });
+  assert.equal(segRes.status, 200);
+  const bytes = await segRes.arrayBuffer();
+  assert.ok(bytes.byteLength > 1024, "Live segment should contain real media bytes");
 });

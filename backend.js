@@ -24,6 +24,11 @@ const PLAY_CLIENTS = [
     ua: "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
   },
   {
+    client: { clientName: "ANDROID", clientVersion: "20.10.38", osName: "Android", osVersion: "14",
+      androidSdkVersion: 34 },
+    ua: "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip",
+  },
+  {
     client: { clientName: "ANDROID_VR", clientVersion: "1.61.48", deviceMake: "Oculus", deviceModel: "Quest 3",
       osName: "Android", osVersion: "12L", androidSdkVersion: 32 },
     ua: "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; Quest 3) gzip",
@@ -662,7 +667,8 @@ function streamInfo(raw) {
   return { video, audio, files, hls: upstreamUrl(data.hlsManifestUrl) };
 }
 
-function streamMode(info) {
+function streamMode(info, isLive = false) {
+  if (isLive && info.hls) return "hls";
   if (info.video.length && info.audio.length) return "dash";
   if (info.hls) return "hls";
   return info.files.length ? "mp4" : "";
@@ -683,7 +689,8 @@ async function player(videoId, force = false, previous = null) {
     try {
       const raw = await inner("player", { videoId, contentCheckOk: true, racyCheckOk: true }, client);
       const info = streamInfo(raw);
-      if (raw.playabilityStatus?.status === "OK" && streamMode(info)) {
+      const isLive = Boolean(raw.videoDetails?.isLive || raw.microformat?.playerMicroformatRenderer?.liveBroadcastDetails?.isLiveNow);
+      if (raw.playabilityStatus?.status === "OK" && streamMode(info, isLive)) {
         const captionTracks = getCaptionTracks(raw).length ? null : metadata?.raw?.captions;
         const sample = info.video[0]?.url || info.hls || directUrl(info.files[0]);
         const response = { raw: captionTracks ? { ...raw, captions: captionTracks } : raw, sample, ua: client.ua,
@@ -823,9 +830,9 @@ function rankedVideo(tracks, options) {
 async function openSession(videoId, options, force = false, previous = null) {
   const { raw, ua, captionUa, at } = await player(videoId, force, previous);
   const info = streamInfo(raw);
-  const mode = raw.playabilityStatus?.status === "OK" ? streamMode(info) : "";
-  if (!mode) throw new Error(playabilityMessage(raw));
   const item = detailCard(raw, videoId);
+  const mode = raw.playabilityStatus?.status === "OK" ? streamMode(info, item.isLive) : "";
+  if (!mode) throw new Error(playabilityMessage(raw));
   const subs = subtitleOptions(captions(raw), options, aiSettings());
   const files = [...info.files].sort((a, b) => {
     const rank = row => {
@@ -1015,7 +1022,7 @@ function dashMaster(sid, session) {
 
 async function readHls(url, session) {
   if (!url) throw new Error("YouTube 播放清单已不可用");
-  const response = await host.fetch(url, { headers: { "User-Agent": session.ua }, timeoutMs: 3500 });
+  const response = await host.fetch(url, { headers: { "User-Agent": session.ua }, timeoutMs: 6000 });
   if (!response?.ok) {
     const error = new Error("YouTube 播放清单请求失败（HTTP " + (response?.status || 0) + "）");
     error.status = response?.status;
@@ -1154,7 +1161,7 @@ function rewriteHls(sid, session, query, manifest, allowSubtitles, isMaster) {
     return hls(attachNativeSubs(["#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-STREAM-INF:BANDWIDTH=2000000",
       sign("media", { sid, native: 1 })], sid, session));
   }
-  kvSet("hls:v1:" + sid + ":" + ref, snapshot, SIGN_TTL);
+  kvSet("hls:v1:" + sid + ":" + ref, snapshot, session.item.isLive && !master ? 600 : SIGN_TTL);
   const signed = new Map();
   const child = locator => {
     const { route, url } = refs[locator];
@@ -1163,8 +1170,22 @@ function rewriteHls(sid, session, query, manifest, allowSubtitles, isMaster) {
     return signed.get(key);
   };
   const output = [];
-  for (const entry of lines) {
+  const variants = [];
+  for (let index = 0; index < lines.length; index++) {
+    const entry = lines[index];
     if (allowSubtitles && !enabled && entry.type === "SUBTITLES") continue;
+    if (master && entry.line?.startsWith("#EXT-X-STREAM-INF:") && lines[index + 1]?.locator) {
+      let line = entry.line;
+      for (const slot of [...entry.slots].reverse()) {
+        line = line.slice(0, slot.start) + child(slot.locator) + line.slice(slot.end);
+      }
+      const res = /\bRESOLUTION=(\d+)x(\d+)/.exec(line);
+      const height = res ? Math.min(Number(res[1]), Number(res[2])) : 0;
+      const bw = Number(/\bBANDWIDTH=(\d+)/.exec(line)?.[1] || 0);
+      variants.push({ line, uri: child(lines[index + 1].locator), height, bw, order: variants.length });
+      index++;
+      continue;
+    }
     if (entry.locator) {
       output.push(child(entry.locator));
       continue;
@@ -1174,6 +1195,12 @@ function rewriteHls(sid, session, query, manifest, allowSubtitles, isMaster) {
       line = line.slice(0, slot.start) + child(slot.locator) + line.slice(slot.end);
     }
     output.push(line);
+  }
+  if (variants.length) {
+    const target = session.options.quality || 2160;
+    const rank = item => item.height ? (item.height <= target ? target - item.height : 10000 + item.height) : 20000;
+    variants.sort((a, b) => rank(a) - rank(b) || b.bw - a.bw || a.order - b.order);
+    for (const item of variants) output.push(item.line, item.uri);
   }
   return hls(allowSubtitles && master ? attachNativeSubs(output, sid, session) : output);
 }

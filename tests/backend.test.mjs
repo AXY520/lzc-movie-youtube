@@ -10,7 +10,9 @@ const script = new vm.Script(source, { filename: "backend.js" });
 const VIDEO = "TestVideo01";
 const SECOND = "TestVideo02";
 const THIRD = "TestVideo03";
+const FOURTH = "TestVideo04";
 const CHANNEL = "UCBJycsmduvYEL83R_U4JriQ";
+const GAMING = "UCOpNcN46UbXVtpKMrmU4Abg";
 const PLAYLIST = "PLabcdef123456";
 const IOS_UA = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
 const CDN = "https://rr1---example.googlevideo.com";
@@ -33,9 +35,10 @@ function createSandbox(transport, settings = {}) {
   let now = Date.now();
 
   async function send(url, options) {
-    const { timeoutMs = 10000, ...init } = options;
+    const { timeoutMs = 10000, followRedirect, ...init } = options;
     requests.push({ url, timeoutMs, ...init });
-    return transport(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+    return transport(url, { ...init, ...(followRedirect === false ? { redirect: "manual" } : {}),
+      signal: AbortSignal.timeout(timeoutMs) });
   }
 
   async function one(url, options) {
@@ -56,6 +59,11 @@ function createSandbox(transport, settings = {}) {
         assert.equal(options?.scope, undefined);
         const ttl = options?.ttlSec;
         kv.set(key, { value: structuredClone(value), ttl, expires: ttl ? now + ttl * 1000 : Infinity });
+      },
+      delete(key, options) {
+        assert.equal(options?.scope, undefined);
+        kv.delete(key);
+        return { ok: true };
       },
     },
     cache: {
@@ -140,6 +148,7 @@ function createSandbox(transport, settings = {}) {
 
   return {
     kv, cache, requests, batches, ranges,
+    now: () => now,
     advance(ms) { now += ms; },
     async action(name, params) { return structuredClone(await load().actions[name](params)); },
     async route(link, extras = {}) {
@@ -172,7 +181,7 @@ function manifestUris(result, tag = "") {
 test("manifest declares the v2 frontend, permissions, signed routes, and secret settings", () => {
   assert.deepEqual(Object.fromEntries(["apiVersion", "id", "name", "version", "minAppVersion", "author", "repository"]
     .map(key => [key, manifest[key]])), {
-    apiVersion: "2.0", id: "lzc-movie-youtube", name: "YouTube 订阅", version: "1.0.2",
+    apiVersion: "2.0", id: "lzc-movie-youtube", name: "YouTube 订阅", version: "1.0.3",
     minAppVersion: "1.0.8", author: "AXY520", repository: "https://github.com/AXY520/lzc-movie-youtube",
   });
   assert.deepEqual(manifest.runtime, { backend: "backend.js", frontend: { entry: "frontend.mjs", style: "style.css" } });
@@ -182,9 +191,11 @@ test("manifest declares the v2 frontend, permissions, signed routes, and secret 
     { route: "img", auth: "user", cache: { scope: "user", ttlSec: 86400 } },
   ]);
   assert.match(manifest.description, /CSV\/OPML.*4K.*AI/);
-  assert.equal(manifest.uninstall.dataDescription.en, "Subscribed YouTube channels and playback resume progress");
+  assert.match(manifest.uninstall.dataDescription.zh, /YouTube 账号登录凭证/);
+  assert.match(manifest.uninstall.dataDescription.en, /YouTube account credentials/);
+  assert.ok(!manifest.settings.some(entry => entry.key === "youtubeCookie"));
   const defaults = {
-    defaultTab: ["select", "updates", ["updates", "channels", "explore"]],
+    defaultTab: ["select", "updates", ["home", "updates", "channels", "library", "explore"]],
     preferredQuality: ["select", "2160", ["2160", "1440", "1080", "720", "480"]],
     preferredCodec: ["select", "avc", ["avc", "av1"]],
     subtitleMode: ["select", "auto", ["auto", "original", "off"]],
@@ -193,6 +204,8 @@ test("manifest declares the v2 frontend, permissions, signed routes, and secret 
     aiTargetLang: ["select", "zh-CN", ["zh-CN", "zh-TW", "en"]], aiBilingual: ["boolean", true],
     showHomeSection: ["boolean", true], refreshOnOpen: ["boolean", true],
   };
+  assert.deepEqual(manifest.settings.find(entry => entry.key === "defaultTab").options.map(option => option.label),
+    ["推荐首页", "订阅更新", "订阅频道", "我的片单", "探索发现"]);
   assert.deepEqual(manifest.settings.map(entry => entry.key), Object.keys(defaults));
   for (const entry of manifest.settings) {
     const [type, initial, values] = defaults[entry.key];
@@ -367,6 +380,70 @@ test("explore hides topic channel banner and extracts collab video authors; serv
   assert.equal(large.cacheTtlSec, 86400);
 });
 
+test("explore parses game video cards and continues from static topic videos into deduplicated search pages", async () => {
+  const game = id => ({
+    videoId: id, title: { runs: [{ text: "A game" }] },
+    thumbnail: { thumbnails: [{ url: "//i.ytimg.com/game.jpg" }] },
+    bylineText: { runs: [{ text: "Gaming creator", navigationEndpoint: { browseEndpoint: {
+      browseId: CHANNEL, canonicalBaseUrl: "/@gaming-creator",
+    } } }] },
+  });
+  const sandbox = createSandbox((url, options) => {
+    const body = requestBody(options);
+    assert.equal(options.headers.Cookie, undefined);
+    if (url.includes("/browse?")) {
+      assert.equal(body.browseId, GAMING);
+      return json({ metadata: { channelMetadataRenderer: { title: "游戏", externalId: GAMING } }, contents: [
+        { videoCardRenderer: { ...game(VIDEO), metadataText: { simpleText: "12万次观看 • 3天前" },
+          lengthText: { simpleText: "13:27" } } },
+        { videoCardRenderer: { ...game(SECOND), metadataText: { runs: [{ text: "23K views" }, { text: "2 days ago" }] },
+          accessibility: { accessibilityData: { label: "Gaming creator 1小时 2分钟 3秒" } } } },
+      ] });
+    }
+    assert.match(url, /\/search\?/);
+    if (body.continuation) {
+      assert.equal(body.continuation, "gaming-search-2");
+      return json({ onResponseReceivedCommands: [{ appendContinuationItemsAction: { continuationItems: [
+        { videoRenderer: mockVideo(SECOND) }, { videoRenderer: mockVideo(THIRD) }, { videoRenderer: mockVideo(FOURTH) },
+      ] } }] });
+    }
+    assert.equal(body.query, "游戏 实况 OR gaming gameplay");
+    assert.equal(body.params, "EgIQAQ%3D%3D");
+    return json({ contents: [{ channelRenderer: { channelId: CHANNEL } }, { videoRenderer: mockVideo(VIDEO) },
+      { videoRenderer: mockVideo(THIRD) }, next("gaming-search-2")] });
+  });
+  const input = { tab: "explore", subFilter: "gaming", pageSize: 1 };
+  const first = await sandbox.action("listFeed", input);
+  const [card] = first.items;
+  assert.equal(card.videoId, VIDEO);
+  assert.equal(card.title, "A game");
+  assert.equal(card.channelId, CHANNEL);
+  assert.equal(card.channelName, "Gaming creator");
+  assert.equal(card.channel.handle, "@gaming-creator");
+  assert.equal(card.cover, "https://i.ytimg.com/game.jpg");
+  assert.equal(card.viewsText, "12万次观看");
+  assert.equal(card.publishedText, "3天前");
+  assert.equal(card.duration, 807);
+  const second = await sandbox.action("listFeed", { ...input, cursor: first.nextCursor });
+  assert.equal(second.items[0].videoId, SECOND);
+  assert.equal(second.items[0].viewsText, "23K views");
+  assert.equal(second.items[0].publishedText, "2 days ago");
+  assert.equal(second.items[0].durationText, "1:02:03");
+  assert.equal(second.items[0].duration, 3723);
+  assert.equal(sandbox.requests.length, 1);
+  const third = await sandbox.action("listFeed", { ...input, cursor: second.nextCursor });
+  assert.equal(third.items[0].videoId, THIRD);
+  const fourth = await sandbox.action("listFeed", { ...input, cursor: third.nextCursor });
+  assert.equal(fourth.items[0].videoId, FOURTH);
+  assert.equal(sandbox.requests.length, 3);
+  for (const page of [first, second, third, fourth]) assert.deepEqual(page.matchedChannels, []);
+  assert.ok([first, second, third].every(page => page.hasMore && page.nextCursor.startsWith("yt:")));
+  assert.equal(fourth.hasMore, false);
+  assert.equal(fourth.nextCursor, "");
+  const spanning = await sandbox.action("listFeed", { ...input, pageSize: 4 });
+  assert.deepEqual(spanning.items.map(item => item.videoId), [VIDEO, SECOND, THIRD, FOURTH]);
+});
+
 test("mixed RFC4180 CSV, OPML and plain channel imports deduplicate across VM instances", async () => {
   const handles = Array.from({ length: 9 }, (_, i) => "@user" + i);
   const sandbox = createSandbox((url, options) => {
@@ -394,6 +471,278 @@ test("mixed RFC4180 CSV, OPML and plain channel imports deduplicate across VM in
   assert.equal((await sandbox.action("importSubscriptions", { text: "@mkbhd" })).existing, 1);
   assert.equal((await sandbox.action("toggleSubscription", { channelId: CHANNEL })).subscribed, false);
   assert.equal((await sandbox.action("listSubscriptions")).items.length, 11);
+});
+
+const COOKIE = "SAPISID=mock-sapi; SID=mock-session";
+const SIGNED_OUT = { loggedIn: false, name: "", handle: "", avatar: "", updatedAt: 0 };
+const ACCOUNT_PHOTO = "https://yt3.ggpht.com/avatar";
+
+function accountMenu(name = "测试账号") {
+  return json({ actions: [{ openPopupAction: { popup: { multiPageMenuRenderer: {
+    header: { activeAccountHeaderRenderer: { accountName: { simpleText: name },
+      channelHandle: { runs: [{ text: "@example" }] }, accountPhoto: { thumbnails: [{ url: ACCOUNT_PHOTO }] } } },
+  } } } }] });
+}
+
+function videos(...rows) {
+  return { contents: rows.map(row => typeof row === "string" ? { videoRenderer: mockVideo(row) } : row) };
+}
+
+test("Cookie login recognizes exports, copied requests and raw headers and rejects incomplete credentials", async () => {
+  const sandbox = createSandbox(() => accountMenu());
+  const cookies = [
+    "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSAPISID\tmock-sapi\n" +
+      "#HttpOnly_www.youtube.com\tFALSE\t/\tTRUE\t0\tSID\tmock-session\n" +
+      ".google.com\tTRUE\t/\tTRUE\t0\tSID\tforeign",
+    JSON.stringify([{ name: "SAPISID", value: "mock-sapi", domain: ".youtube.com" },
+      { name: "SID", value: "mock-session", domain: "www.youtube.com" },
+      { name: "SID", value: "foreign", domain: "google.com" }]),
+    JSON.stringify({ cookies: [{ name: "SAPISID", value: "mock-sapi", domain: "youtube.com" },
+      { name: "SID", value: "mock-session", domain: ".youtube.com" }] }),
+    JSON.stringify({ SAPISID: "mock-sapi", SID: "mock-session" }),
+    "curl 'https://www.youtube.com/' \\\n  -H 'accept: */*' -H 'cookie: " + COOKIE + "' --data-raw 'unrelated=test'",
+    "curl 'https://www.youtube.com/' -b '" + COOKIE + "' -H 'x-test: unused'",
+    'curl.exe ^"https://www.youtube.com/^" ^\r\n   -H ^"Cookie: ' + COOKIE + '^"',
+    'curl.exe "https://www.youtube.com/" ' + String.fromCharCode(96) + '\n  --cookie="' + COOKIE + '"',
+    'Invoke-WebRequest -Uri "https://www.youtube.com" -Headers @{\n "cookie"="' + COOKIE + '"\n}',
+    "GET / HTTP/1.1\r\nHost: www.youtube.com\r\nCookie: " + COOKIE + "\r\nX-Unrelated: ignored",
+    COOKIE,
+  ];
+  for (const text of cookies) {
+    const result = await sandbox.action("importCookie", { text });
+    assert.ok(result.ok, result.notice);
+    assert.equal(sandbox.requests.at(-1).headers.Cookie, COOKIE);
+    assert.equal(sandbox.kv.get("auth:v1").value.cookie, COOKIE);
+    assert.doesNotMatch(JSON.stringify(result), /mock-sapi|mock-session|"cookie"/);
+  }
+  const count = sandbox.requests.length;
+  for (const text of ["SAPISID=only-this", "SID=only-this",
+    '.youtube.com\tTRUE\t/\tTRUE\t0\tSAPISID\tvalue\n.evil.test\tTRUE\t/\tTRUE\t0\tSID\tother',
+    JSON.stringify({ "SAPISID=mislabelled": "value", SID: "session" }),
+    JSON.stringify({ SAPISID: "value", SID: "bad\r\nInjected: header" })]) {
+    const result = await sandbox.action("importCookie", { text });
+    assert.equal(result.ok, false);
+    assert.match(result.notice, /未检测到完整登录凭证.*cookies\.txt.*复制为 cURL/);
+  }
+  assert.equal(sandbox.requests.length, count);
+  assert.ok((await sandbox.action("authStatus")).loggedIn);
+});
+
+test("Cookie login signs the WEB request and keeps account state and credentials isolated across VMs and users", async () => {
+  const acctA = createSandbox((url, options) => {
+    assert.equal(url, "https://www.youtube.com/youtubei/v1/account/account_menu?prettyPrint=false");
+    assert.equal(options.redirect, "manual");
+    return accountMenu();
+  });
+  const acctB = createSandbox(() => accountMenu("另一个账号"));
+  assert.deepEqual(await acctA.action("authStatus"), SIGNED_OUT);
+  const cookie = COOKIE + "; __Secure-1PAPISID=mock-first; __Secure-3PAPISID=mock-third";
+  const ts = Math.floor(acctA.now() / 1000);
+  const profile = { loggedIn: true, name: "测试账号", handle: "@example", avatar: ACCOUNT_PHOTO, updatedAt: acctA.now() };
+  assert.deepEqual(await acctA.action("importCookie", { text: cookie }), { ok: true, auth: profile });
+  assert.deepEqual(await acctA.action("authStatus"), profile);
+  assert.deepEqual(await acctB.action("authStatus"), SIGNED_OUT);
+  const expectedHash = (name, value, at) =>
+    name + " " + at + "_" + createHash("sha1").update(at + " " + value + " https://www.youtube.com").digest("hex");
+  const { headers } = acctA.requests[0];
+  assert.equal(headers.Cookie, cookie);
+  assert.equal(headers.Authorization, [
+    expectedHash("SAPISIDHASH", "mock-sapi", ts), expectedHash("SAPISID1PHASH", "mock-first", ts),
+    expectedHash("SAPISID3PHASH", "mock-third", ts),
+  ].join(" "));
+  assert.equal(headers.Origin, "https://www.youtube.com");
+  assert.equal(headers.Referer, "https://www.youtube.com/");
+  assert.equal(headers["X-Origin"], "https://www.youtube.com");
+  assert.equal(headers["X-Youtube-Client-Name"], "1");
+  assert.equal(headers["X-Youtube-Client-Version"], "2.20250312.04.00");
+  assert.equal(headers["X-Goog-AuthUser"], "0");
+  const tsB = Math.floor(acctB.now() / 1000);
+  assert.ok((await acctB.action("importCookie", { text: "__Secure-3PAPISID=third; __Secure-3PSID=other" })).ok);
+  assert.equal(acctB.requests[0].headers.Authorization, [
+    expectedHash("SAPISIDHASH", "third", tsB), expectedHash("SAPISID3PHASH", "third", tsB),
+  ].join(" "));
+  assert.ok((await acctB.action("importCookie", { text: "__Secure-1PAPISID=first; LOGIN_INFO=other" })).ok);
+  assert.equal(acctB.requests[1].headers.Authorization, expectedHash("SAPISID1PHASH", "first", tsB));
+  assert.deepEqual(await acctA.action("logout"), SIGNED_OUT);
+  assert.deepEqual(await acctA.action("authStatus"), SIGNED_OUT);
+  assert.ok(!acctA.kv.has("auth:v1"));
+  assert.equal((await acctB.action("authStatus")).name, "另一个账号");
+});
+
+test("account menu falls back to a real subscription video and failed re-import preserves the old account", async () => {
+  let fail = false;
+  const sandbox = createSandbox((url, options) => {
+    if (url.includes("account_menu")) return json({});
+    assert.equal(requestBody(options).browseId, "FEsubscriptions");
+    return json(fail ? { contents: [] } : videos(VIDEO));
+  });
+  const imported = await sandbox.action("importCookie", { text: COOKIE });
+  assert.equal(imported.auth.name, "YouTube 账号");
+  assert.equal(imported.auth.handle, "");
+  fail = true;
+  const rejected = await sandbox.action("importCookie", { text: "SAPISID=invalid-sapi; SID=invalid-session" });
+  assert.equal(rejected.ok, false);
+  assert.match(rejected.notice, /无法验证 YouTube 登录/);
+  assert.doesNotMatch(JSON.stringify(rejected), /invalid-session/);
+  assert.deepEqual(await sandbox.action("authStatus"), imported.auth);
+});
+
+test("signed-in feeds page recommendations, subscriptions, official channels and all three library shelves", async () => {
+  const official = channelId(77);
+  const sandbox = createSandbox((url, options) => {
+    if (url.includes("account_menu")) return accountMenu();
+    const body = requestBody(options);
+    if (body.browseId === official || body.continuation === "uploads-2") {
+      assert.equal(options.headers.Cookie, undefined);
+      return json(body.continuation ? videos(FOURTH) : videos(THIRD, next("uploads-2")));
+    }
+    assert.equal(options.headers.Cookie, COOKIE);
+    assert.match(options.headers.Authorization, /^SAPISIDHASH \d+_[\da-f]{40}$/);
+    if (body.browseId === "FEchannels") {
+      return json({ contents: [{ channelRenderer: { channelId: CHANNEL, title: "YouTube name" } }, next("channels-2")] });
+    }
+    if (body.continuation === "channels-2") {
+      return json({ continuationContents: { gridContinuation: { items: [{ gridChannelRenderer: {
+        title: "Official channel", navigationEndpoint: { browseEndpoint: { browseId: official, canonicalBaseUrl: "/@official" } },
+      } }] } } });
+    }
+    if (body.continuation) {
+      return json({ onResponseReceivedEndpoints: [{ appendContinuationItemsAction: { continuationItems: [
+        { playlistVideoRenderer: mockVideo(SECOND) },
+      ] } }] });
+    }
+    assert.ok(["FEwhat_to_watch", "FEsubscriptions", "VLWL", "FEhistory", "VLLL"].includes(body.browseId));
+    return json(videos(VIDEO, next(body.browseId + "-2")));
+  }, { defaultTab: "home" });
+  const anonHome = await sandbox.action("listFeed");
+  assert.equal(anonHome.tab, "home");
+  assert.equal(anonHome.loggedIn, false);
+  assert.match(anonHome.notice, /解锁个性化「推荐首页」/);
+  const anonLibrary = await sandbox.action("listFeed", { tab: "library" });
+  assert.equal(anonLibrary.loggedIn, false);
+  assert.match(anonLibrary.notice, /稍后观看、观看历史和赞过的视频/);
+  assert.deepEqual(anonLibrary.subFilters, [
+    { value: "watchlater", label: "稍后观看" }, { value: "history", label: "观看历史" }, { value: "liked", label: "赞过的视频" },
+  ]);
+  assert.equal(anonLibrary.activeSubFilter, "watchlater");
+  assert.equal(sandbox.requests.length, 0);
+  await sandbox.action("toggleSubscription", { channelId: CHANNEL, name: "Local name" });
+  assert.ok((await sandbox.action("importCookie", { text: COOKIE })).ok);
+  const feeds = [
+    { input: {}, browseId: "FEwhat_to_watch" }, { input: { tab: "updates" }, browseId: "FEsubscriptions" },
+    { input: { tab: "library" }, browseId: "VLWL", playlistId: "WL" },
+    { input: { tab: "library", subFilter: "history" }, browseId: "FEhistory" },
+    { input: { tab: "library", subFilter: "liked" }, browseId: "VLLL", playlistId: "LL" },
+  ];
+  for (const { input, browseId, playlistId = "" } of feeds) {
+    const first = await sandbox.action("listFeed", { ...input, pageSize: 1 });
+    assert.equal(first.loggedIn, true, first.notice);
+    assert.equal(first.items[0].videoId, VIDEO);
+    assert.equal(first.items[0].playlistId, playlistId);
+    assert.equal(requestBody(sandbox.requests.at(-1)).browseId, browseId);
+    const second = await sandbox.action("listFeed", { ...input, pageSize: 1, cursor: first.nextCursor });
+    assert.equal(second.items[0].videoId, SECOND);
+    assert.equal(second.items[0].playlistId, playlistId);
+    assert.equal(second.hasMore, false);
+    assert.equal(requestBody(sandbox.requests.at(-1)).continuation, browseId + "-2");
+  }
+  const all = await sandbox.action("listFeed", { tab: "channels", subFilter: "all", pageSize: 1 });
+  assert.equal(all.items[0].videoId, VIDEO);
+  assert.deepEqual(all.subFilters, [{ value: "all", label: "全部订阅" }, { value: CHANNEL, label: "Local name" },
+    { value: official, label: "Official channel" }]);
+  assert.equal(sandbox.kv.get("yt-channels-official:v1").ttl, 600);
+  const channel = await sandbox.action("listFeed", { tab: "channels", subFilter: official, pageSize: 1 });
+  assert.equal(channel.activeSubFilter, official);
+  assert.equal(channel.items[0].videoId, THIRD);
+  assert.equal(channel.items[0].channel.channelId, CHANNEL);
+  const continued = await sandbox.action("listFeed", { tab: "channels", subFilter: official, cursor: channel.nextCursor });
+  assert.equal(continued.items[0].videoId, FOURTH);
+  assert.equal(sandbox.requests.filter(req => requestBody(req).browseId === "FEchannels").length, 1);
+  assert.equal((await sandbox.action("homeVideos", { limit: 1 })).items[0].videoId, VIDEO);
+  await sandbox.action("listFeed", { tab: "channels", forceRefresh: true });
+  assert.equal(sandbox.requests.filter(req => requestBody(req).browseId === "FEchannels").length, 2);
+  sandbox.advance(601000);
+  await sandbox.action("listFeed", { tab: "channels" });
+  assert.equal(sandbox.requests.filter(req => requestBody(req).browseId === "FEchannels").length, 3);
+  assert.ok(sandbox.kv.has("yt-subs-official:v1"));
+  await sandbox.action("logout");
+  assert.ok(!sandbox.kv.has("yt-channels-official:v1") && !sandbox.kv.has("yt-subs-official:v1"));
+});
+
+test("account mutations sync in both directions and preserve local subscriptions on YouTube errors", async () => {
+  const official = channelId(77);
+  const sandbox = createSandbox((url, options) => {
+    if (url.includes("account_menu")) return accountMenu();
+    assert.equal(options.headers.Cookie, COOKIE);
+    const body = requestBody(options);
+    if (body.browseId === "FEchannels") return json({ contents: [{ gridChannelRenderer: { channelId: official } }] });
+    if (body.browseId === "FEsubscriptions") return json(videos(VIDEO));
+    if (url.includes("/subscribe?")) return json({}, body.channelIds[0] === CHANNEL ? 200 : 503);
+    if (url.includes("/unsubscribe?")) return json({});
+    if (url.includes("/edit_playlist?")) return json({ status: body.actions[0].removedVideoId === VIDEO ? "STATUS_SUCCEEDED" : "STATUS_FAILED" });
+    throw new Error("Unrecognized mock request");
+  });
+  assert.equal((await sandbox.action("removeFromWatchLater", { videoId: VIDEO })).ok, false);
+  assert.ok((await sandbox.action("importCookie", { text: COOKIE })).ok);
+  await sandbox.action("listFeed", { tab: "channels" });
+  assert.deepEqual(await sandbox.action("toggleSubscription", { channelId: official }),
+    { subscribed: false, count: 0, items: [], synced: true });
+  assert.match(sandbox.requests.at(-1).url, /\/subscription\/unsubscribe\?/);
+  assert.deepEqual(requestBody(sandbox.requests.at(-1)).channelIds, [official]);
+  assert.ok(!sandbox.kv.has("yt-channels-official:v1") && !sandbox.kv.has("yt-subs-official:v1"));
+  const added = await sandbox.action("toggleSubscription", { channelId: CHANNEL });
+  assert.equal(added.subscribed, true);
+  assert.equal(added.synced, true);
+  assert.equal(added.count, 1);
+  assert.match(sandbox.requests.at(-1).url, /\/subscription\/subscribe\?/);
+  const removed = await sandbox.action("toggleSubscription", { channelId: CHANNEL });
+  assert.equal(removed.subscribed, false);
+  assert.equal(removed.synced, true);
+  const unsynced = await sandbox.action("toggleSubscription", { channelId: channelId(12) });
+  assert.equal(unsynced.subscribed, true);
+  assert.equal(unsynced.synced, false);
+  assert.deepEqual((await sandbox.action("listSubscriptions")).items, unsynced.items);
+  assert.deepEqual(await sandbox.action("removeFromWatchLater", { videoId: VIDEO }), { ok: true });
+  assert.match(sandbox.requests.at(-1).url, /\/browse\/edit_playlist\?/);
+  const edit = requestBody(sandbox.requests.at(-1));
+  assert.equal(edit.playlistId, "WL");
+  assert.deepEqual(edit.actions, [{ removedVideoId: VIDEO, action: "ACTION_REMOVE_VIDEO_BY_VIDEO_ID" }]);
+  assert.match((await sandbox.action("removeFromWatchLater", { videoId: SECOND })).notice, /YouTube 账号操作失败/);
+});
+
+test("signed-in feeds explain expired cookies, and subscriptions and the home section fall back to RSS", async () => {
+  let status = 503;
+  const sandbox = createSandbox((url, options) => {
+    if (url.includes("account_menu")) return accountMenu();
+    if (url.includes("/feeds/videos.xml")) return new Response("<feed><entry><yt:videoId>" + THIRD + "</yt:videoId>" +
+      "<title>RSS fallback</title><published>2026-01-01T12:00:00Z</published></entry></feed>");
+    const body = requestBody(options);
+    if (body.browseId === "FEwhat_to_watch") return json({});
+    return json({}, status);
+  });
+  await sandbox.action("toggleSubscription", { channelId: CHANNEL });
+  await sandbox.action("importCookie", { text: COOKIE });
+  assert.equal((await sandbox.action("homeVideos", { limit: 1 })).items[0].videoId, THIRD);
+  assert.ok((await sandbox.action("authStatus")).loggedIn);
+  const unavailable = await sandbox.action("listFeed", { tab: "updates" });
+  assert.equal(unavailable.loggedIn, true);
+  assert.match(unavailable.notice, /官方订阅暂不可用/);
+  const home = await sandbox.action("listFeed", { tab: "home" });
+  assert.equal(home.loggedIn, false);
+  assert.deepEqual(home.items, []);
+  assert.equal(home.notice, "YouTube 登录已失效，请重新导入 Cookie");
+  assert.deepEqual(await sandbox.action("authStatus"), SIGNED_OUT);
+  await sandbox.action("importCookie", { text: COOKIE });
+  status = 401;
+  const expired = await sandbox.action("listFeed", { tab: "updates" });
+  assert.equal(expired.loggedIn, false);
+  assert.equal(expired.items[0].videoId, THIRD);
+  assert.match(expired.notice, /登录已失效.*本地订阅/);
+  assert.deepEqual(await sandbox.action("authStatus"), SIGNED_OUT);
+  const disabled = createSandbox(() => accountMenu(), { showHomeSection: false });
+  await disabled.action("importCookie", { text: COOKIE });
+  assert.deepEqual(await disabled.action("homeVideos", { limit: 1 }), { items: [] });
+  assert.equal(disabled.requests.length, 1);
 });
 
 function makeSidx(version, { prefix = 0, tail = 0, firstOffset = 0 } = {}) {
@@ -649,6 +998,46 @@ test("ANDROID and ANDROID_VR are fallbacks and progressive MP4 goes directly thr
   assert.deepEqual(clients, ["IOS", "ANDROID", "ANDROID_VR", "IOS", "ANDROID", "ANDROID_VR"]);
 });
 
+test("restricted videos retry with Cookie after anonymous clients and keep playback caches account scoped", async () => {
+  const attempts = [];
+  const sandbox = createSandbox((url, options) => {
+    if (url.includes("account_menu")) return accountMenu();
+    assert.match(url, /\/player\?/);
+    const { videoId, context: { client } } = requestBody(options);
+    const signed = Boolean(options.headers.Cookie);
+    attempts.push([client.clientName, signed]);
+    if (videoId === SECOND && client.clientName === "IOS" && !signed) return json(mockPlayer(2, { progressive: true }));
+    if (!signed || client.clientName !== "WEB") return json({ playabilityStatus: {
+      status: "LOGIN_REQUIRED", reason: "Sign in to confirm your age",
+    } });
+    assert.equal(options.headers.Cookie, COOKIE);
+    assert.match(options.headers.Authorization, /^SAPISIDHASH \d+_[\da-f]{40}$/);
+    return json(mockPlayer(3, { progressive: true }));
+  });
+  assert.ok((await sandbox.action("importCookie", { text: COOKIE })).ok);
+  const publicPlay = await sandbox.action("preparePlay", { videoId: SECOND });
+  assert.ok(publicPlay.ok);
+  assert.deepEqual(attempts, [["IOS", false]]);
+  const play = await sandbox.action("preparePlay", { videoId: VIDEO });
+  assert.ok(play.ok, play.notice);
+  assert.deepEqual(attempts.slice(1), [
+    ["IOS", false], ["ANDROID", false], ["ANDROID_VR", false], ["ANDROID", true], ["IOS", true], ["WEB", true],
+  ]);
+  assert.ok(!sandbox.kv.has("player:v1:" + VIDEO));
+  assert.ok(Array.from(sandbox.kv.keys()).some(key => key.startsWith("player:v1:account:") && key.endsWith(":" + VIDEO)));
+  assert.ok((await sandbox.action("inspectVideo", { videoId: VIDEO })).ok);
+  assert.equal(attempts.length, 7);
+  const stream = await sandbox.route(play.items[0].url);
+  assert.equal(stream.url, CDN + "/g3/file.mp4");
+  assert.equal(stream.headers.Cookie, undefined);
+  assert.doesNotMatch(JSON.stringify(play), /mock-session|mock-sapi/);
+  await sandbox.action("logout");
+  assert.equal((await sandbox.route(play.items[0].url)).status, 502);
+  assert.equal((await sandbox.action("preparePlay", { videoId: VIDEO })).ok, false);
+  assert.deepEqual(attempts.slice(-3), [["IOS", false], ["ANDROID", false], ["ANDROID_VR", false]]);
+  assert.equal((await sandbox.route(publicPlay.items[0].url)).url, CDN + "/g2/file.mp4");
+});
+
 test("invalid sidx uses an exact full fragment range without loading the video in JS", async () => {
   const sandbox = createSandbox((url, options) => {
     if (url.includes("/player")) return json(mockPlayer());
@@ -755,6 +1144,32 @@ test("watch, short, Shorts and live links retain playlist context, including que
 });
 
 const liveOptions = { skip: process.env.YOUTUBE_SKIP_LIVE === "1" && "YOUTUBE_SKIP_LIVE=1", timeout: 60000 };
+
+test("live YouTube gaming has real topic videos and scrolls through search continuation", liveOptions, async () => {
+  const sandbox = createSandbox(fetch);
+  const input = { tab: "explore", subFilter: "gaming", pageSize: 4 };
+  let current = await sandbox.action("listFeed", input);
+  assert.ok(current.items.length && current.nextCursor, current.notice || "Gaming returned no topic videos");
+  assert.equal(current.activeSubFilter, "gaming");
+  assert.equal(sandbox.requests.length, 1, "The first page should come from the Gaming topic");
+  assert.equal(requestBody(sandbox.requests[0]).browseId, GAMING);
+  assert.ok(current.items.some(item => item.channel.name && item.viewsText && item.publishedText && item.duration));
+  const seen = new Set(current.items.map(item => item.videoId));
+  const searchRequests = () => sandbox.requests.filter(request => request.url.includes("/search?"));
+  for (let page = 2; page <= 25 && !searchRequests().some(request => requestBody(request).continuation); page++) {
+    assert.ok(current.nextCursor, current.notice || "Gaming stopped before search continuation");
+    current = await sandbox.action("listFeed", { ...input, page, cursor: current.nextCursor });
+    assert.ok(current.items.length, current.notice || "Gaming returned no new videos");
+    for (const item of current.items) {
+      assert.match(item.videoId, /^[A-Za-z0-9_-]{11}$/);
+      assert.ok(item.title && !seen.has(item.videoId));
+      seen.add(item.videoId);
+    }
+    assert.deepEqual(current.matchedChannels, []);
+  }
+  assert.equal(requestBody(searchRequests()[0]).query, "游戏 实况 OR gaming gameplay");
+  assert.ok(searchRequests().some(request => requestBody(request).continuation), "Gaming did not issue a search continuation");
+});
 
 test("live YouTube explores categories, proxies real thumbnails and searches videos", liveOptions, async () => {
   const sandbox = createSandbox(fetch);

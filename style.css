@@ -442,6 +442,45 @@ button.yly-channel-profile:hover .yly-channel-name {
   background: var(--page-secondary);
 }
 
+.yly-account-profile .yly-channel-avatar {
+  width: 44px;
+  height: 44px;
+  font-size: 16px;
+}
+
+.yly-account-profile .yly-channel-name {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.yly-cookie-guide {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding-inline-start: 24px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.yly-cookie-guide strong {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.yly-account-hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.yly-cookie-file {
+  align-self: flex-start;
+}
+
 .yly-video-thumb {
   flex-shrink: 0;
   width: min(144px, 38%);
@@ -574,7 +613,7 @@ button.yly-channel-profile:hover .yly-channel-name {
   gap: 12px;
 }
 
-@container (max-width: 620px) {
+@container (max-width: 720px) {
   .yly-filter-row {
     flex-wrap: wrap;
   }
@@ -608,6 +647,10 @@ button.yly-channel-profile:hover .yly-channel-name {
 .yly-channel-actions {
   flex: 0 0 auto;
   justify-content: flex-end;
+}
+
+.yly-empty-actions {
+  justify-content: center;
 }
 
 .yly-video-card > [role="button"] > :first-child {

@@ -5,8 +5,10 @@ const zh = {
   "manifest.description": "浏览 YouTube 订阅更新与频道投稿，导入订阅并播放视频、Shorts 和播放列表，支持断点续播与 AI 双语字幕。",
   "settings.defaultTab.label": "默认频道",
   "settings.defaultTab.description": "首次打开 YouTube 订阅时默认选中的频道",
+  "settings.defaultTab.options.home": "推荐首页",
   "settings.defaultTab.options.updates": "订阅更新",
   "settings.defaultTab.options.channels": "订阅频道",
+  "settings.defaultTab.options.library": "我的片单",
   "settings.defaultTab.options.explore": "探索发现",
   "settings.preferredQuality.label": "首选清晰度",
   "settings.preferredQuality.description": "优先使用此清晰度，实际画质取决于视频源",
@@ -43,9 +45,15 @@ const zh = {
   "settings.showHomeSection.description": "在懒猫影视首页显示「YouTube 更新」",
   "settings.refreshOnOpen.label": "每次打开自动刷新",
   "settings.refreshOnOpen.description": "进入或切回 YouTube 订阅时自动刷新当前列表",
+  home: "推荐首页",
   updates: "订阅更新",
   channels: "订阅频道",
+  library: "我的片单",
   explore: "探索发现",
+  watchlater: "稍后观看",
+  history: "观看历史",
+  liked: "赞过的视频",
+  playlistSection: "片单",
   homeUpdates: "YouTube 更新",
   searchSection: "YouTube 视频",
   channel: "频道",
@@ -66,6 +74,32 @@ const zh = {
   emptySearch: "没有找到匹配的视频",
   noSubscriptions: "还没有订阅频道",
   noSubscriptionsHint: "导入已有订阅，或搜索频道并添加订阅。",
+  signInTitle: "登录 YouTube 账号",
+  homeSignInHint: "登录后即可在这里查看 YouTube 为你推荐的视频。",
+  librarySignInHint: "登录后即可查看稍后观看、观看历史和赞过的视频。",
+  updatesSignInHint: "登录可查看 YouTube 订阅更新，也可以导入本地订阅。",
+  goExplore: "去探索发现",
+  accountTitle: "YouTube 账号",
+  accountSignIn: "登录账号",
+  accountSaved: "已按当前微服用户独立保存，已解锁个性化推荐首页、官方订阅流与稍后观看。",
+  cookieExtensionTitle: "用扩展导出",
+  cookieExtensionHint: "用 Get cookies.txt LOCALLY 导出 cookies.txt，或在 Cookie-Editor 点「Export JSON」，然后选择文件或直接粘贴。",
+  cookieCurlTitle: "从浏览器复制 cURL",
+  cookieCurlHint: "在 YouTube 按 F12 → 网络并刷新页面，右键任意 youtube.com 请求，选择「复制为 cURL」，把整段粘贴到下方即可自动提取。",
+  cookieIncognitoHint: "建议在无痕窗口登录复制后直接关闭窗口（勿点退出登录），有效期更长。",
+  cookiePlaceholder: "粘贴 cookies.txt、Cookie-Editor JSON、完整 cURL 或原始 Cookie",
+  chooseCookieFile: "选择 Cookie 文件",
+  cookieFileFailed: "无法读取 Cookie 文件",
+  verifyCookie: "验证并登录",
+  updateCookie: "更新 Cookie",
+  loginSuccess: "YouTube 登录成功",
+  loginFailed: "YouTube 登录失败，请检查 Cookie 后重试",
+  logout: "退出登录",
+  logoutFailed: "退出登录失败，请重试",
+  removeWatchLater: "移出稍后观看",
+  removedWatchLater: "已移出稍后观看",
+  removeWatchLaterFailed: "移出稍后观看失败，请重试",
+  noticeSeparator: "。",
   viewChannel: "查看频道",
   subscribe: "订阅",
   subscribed: "已订阅",
@@ -117,8 +151,10 @@ const en = {
   "manifest.description": "Browse YouTube subscriptions and channel uploads, import subscriptions, and play videos, Shorts, and playlists with resume and AI bilingual subtitles.",
   "settings.defaultTab.label": "Default tab",
   "settings.defaultTab.description": "The tab selected when first opening YouTube Subscriptions",
+  "settings.defaultTab.options.home": "Recommended",
   "settings.defaultTab.options.updates": "Updates",
   "settings.defaultTab.options.channels": "Subscriptions",
+  "settings.defaultTab.options.library": "My Library",
   "settings.defaultTab.options.explore": "Explore",
   "settings.preferredQuality.label": "Preferred quality",
   "settings.preferredQuality.description": "Prefer this video quality when it is available",
@@ -155,9 +191,15 @@ const en = {
   "settings.showHomeSection.description": "Show YouTube Updates on the LazyCat Movie home screen",
   "settings.refreshOnOpen.label": "Refresh on open",
   "settings.refreshOnOpen.description": "Refresh the current list when opening or returning to YouTube Subscriptions",
+  home: "Recommended",
   updates: "Updates",
   channels: "Subscriptions",
+  library: "My Library",
   explore: "Explore",
+  watchlater: "Watch Later",
+  history: "Watch History",
+  liked: "Liked Videos",
+  playlistSection: "Library lists",
   homeUpdates: "YouTube Updates",
   searchSection: "YouTube Videos",
   channel: "Channel",
@@ -178,6 +220,32 @@ const en = {
   emptySearch: "No matching videos",
   noSubscriptions: "You have no subscriptions yet",
   noSubscriptionsHint: "Import your subscriptions or search for a channel to subscribe.",
+  signInTitle: "Sign in to YouTube",
+  homeSignInHint: "Sign in to see videos YouTube recommends for you.",
+  librarySignInHint: "Sign in to see Watch Later, Watch History, and Liked Videos.",
+  updatesSignInHint: "Sign in to see your YouTube subscription feed, or import subscriptions manually.",
+  goExplore: "Go to Explore",
+  accountTitle: "YouTube Account",
+  accountSignIn: "Sign in",
+  accountSaved: "Your session is saved to your LazyCat account. You can now view personalized recommendations, your YouTube subscription feed, and Watch Later.",
+  cookieExtensionTitle: "Export with an extension",
+  cookieExtensionHint: "Export cookies.txt with Get cookies.txt LOCALLY, or select Export JSON in Cookie-Editor. Choose the file below or paste its contents.",
+  cookieCurlTitle: "Copy as cURL from your browser",
+  cookieCurlHint: "On YouTube, press F12, open Network, and reload the page. Right-click any youtube.com request, select Copy as cURL, and paste the entire command below.",
+  cookieIncognitoHint: "For a longer-lasting session, sign in using an incognito window, copy the cookie, and close the window without signing out.",
+  cookiePlaceholder: "Paste cookies.txt, Cookie-Editor JSON, a full cURL command, or a raw Cookie header",
+  chooseCookieFile: "Choose Cookie File",
+  cookieFileFailed: "Could not read the cookie file",
+  verifyCookie: "Verify and Sign In",
+  updateCookie: "Update Cookie",
+  loginSuccess: "Signed in to YouTube",
+  loginFailed: "Could not sign in to YouTube. Check the cookie and try again.",
+  logout: "Sign Out",
+  logoutFailed: "Could not sign out. Try again.",
+  removeWatchLater: "Remove from Watch Later",
+  removedWatchLater: "Removed from Watch Later",
+  removeWatchLaterFailed: "Could not remove the video from Watch Later. Try again.",
+  noticeSeparator: " ",
   viewChannel: "View channel",
   subscribe: "Subscribe",
   subscribed: "Subscribed",
@@ -224,6 +292,15 @@ const en = {
   playEpisode: "Play from this episode",
 };
 
+const LOGIN_GUIDE_NOTICES = {
+  home: "导入 YouTube Cookie 后可解锁个性化「推荐首页」无限流",
+  library: "导入 YouTube Cookie 后可查看稍后观看、观看历史和赞过的视频",
+  updates: "暂无订阅，可搜索或粘贴频道链接添加",
+};
+const AUTH_EXPIRED_NOTICE = "YouTube 登录已失效，请重新导入 Cookie";
+const WATCH_LATER_LOGIN_NOTICE = "请先导入 YouTube Cookie 后再移除稍后观看的视频";
+const ACCOUNT_ACTION_FAILED = "YouTube 账号操作失败，请稍后重试";
+
 const BACKEND_MESSAGES = {
   "全部订阅": "All subscriptions",
   "音乐": "Music",
@@ -250,7 +327,7 @@ const BACKEND_MESSAGES = {
   "视频为私享视频": "This video is private",
   "AI 字幕未配置": "AI subtitles are not configured",
   "翻页已过期，请重新刷新列表": "This page has expired. Refresh the list to continue.",
-  "暂无订阅，可搜索或粘贴频道链接添加": "Search for a channel or paste a channel link to subscribe.",
+  [LOGIN_GUIDE_NOTICES.updates]: "Search for a channel or paste a channel link to subscribe.",
   "找不到该 YouTube 频道": "Could not find this YouTube channel",
   "YouTube 网络请求失败，请稍后重试": "Could not connect to YouTube. Try again later.",
   "YouTube 返回了无法读取的数据": "YouTube returned unreadable data",
@@ -261,6 +338,22 @@ const BACKEND_MESSAGES = {
   "YouTube 频道标识无效": "Invalid YouTube channel ID",
   "导入内容超过 1 MiB，请分批粘贴": "The import exceeds 1 MiB. Paste it in smaller batches.",
   "请粘贴 YouTube 频道、CSV 或 OPML": "Paste YouTube channels, CSV, or OPML to import",
+  [AUTH_EXPIRED_NOTICE]: "Your YouTube session has expired. Import your cookies again.",
+  [AUTH_EXPIRED_NOTICE + "，已切换到本地订阅"]: "Your YouTube session has expired. Import your cookies again. Showing local subscriptions.",
+  "未检测到完整登录凭证，请使用扩展导出 cookies.txt / JSON 或右键网络请求「复制为 cURL」粘贴": "The sign-in cookies are incomplete. Export cookies.txt or JSON with an extension, or copy a network request as cURL and paste it here.",
+  "导入内容超过 1 MiB，请仅导出 YouTube 网站的 Cookie": "The import exceeds 1 MiB. Export cookies for YouTube only.",
+  [LOGIN_GUIDE_NOTICES.home]: "Import your YouTube cookies to browse personalized recommendations.",
+  [LOGIN_GUIDE_NOTICES.library]: "Import your YouTube cookies to see Watch Later, Watch History, and Liked Videos.",
+  "YouTube 官方订阅暂不可用，已切换到本地订阅": "Your YouTube subscription feed is unavailable. Showing local subscriptions.",
+  "YouTube 官方订阅频道暂不可用": "Your YouTube subscriptions are temporarily unavailable.",
+  "YouTube 搜索续页暂不可用，请稍后重试": "Could not load more YouTube search results. Try again later.",
+  [ACCOUNT_ACTION_FAILED]: "Could not update your YouTube account. Try again later.",
+  "无法验证 YouTube 登录，请确认网页已登录并重新导入 Cookie": "Could not verify your YouTube session. Make sure you are signed in to YouTube in your browser and import the cookies again.",
+  "本次导入已取消，请重新导入 Cookie": "The import was canceled. Import your cookies again.",
+  [WATCH_LATER_LOGIN_NOTICE]: "Import your YouTube cookies before removing videos from Watch Later.",
+  "YouTube 登录成功": "Signed in to YouTube",
+  "已移出稍后观看": "Removed from Watch Later",
+  "移出稍后观看失败": "Could not remove the video from Watch Later.",
   "播放列表": "Playlist",
 };
 
@@ -274,7 +367,8 @@ const NOTICE_PATTERNS = [
 Object.assign(zh, Object.fromEntries(Object.keys(BACKEND_MESSAGES).map((message) => [message, message])));
 Object.assign(en, BACKEND_MESSAGES);
 
-const TABS = ["updates", "channels", "explore"];
+const TABS = ["home", "updates", "channels", "library", "explore"];
+const LIBRARY_FILTERS = ["watchlater", "history", "liked"];
 const EXPLORE_FILTERS = ["music", "gaming", "news", "live"];
 const PAGE_SIZE = 24;
 const PLAYLIST_LIMIT = 30;
@@ -284,6 +378,16 @@ const SCROLL_MARGIN = 320;
 
 function list(value) {
   return Array.isArray(value) ? value : [];
+}
+
+function defaultSubFilter(tab) {
+  return tab === "library" ? LIBRARY_FILTERS[0] : "";
+}
+
+function publicAccount(status) {
+  if (!status?.loggedIn) return { loggedIn: false };
+  const { name, handle, avatar } = status;
+  return { loggedIn: true, name: name === "YouTube 账号" ? "" : name, handle, avatar };
 }
 
 function videoKey(video) {
@@ -371,8 +475,14 @@ export function register(ctx) {
   const subsCount = ref(0);
   const subscriptionBusy = ref(false);
   const subscriptionRevision = ref(0);
+  const auth = ref(null);
+  const authRevision = ref(0);
+  const accountBusy = ref("");
+  const removingWatchLater = ref(new Set());
   const videoProgress = ref(new Map());
   let pageSnapshot = null;
+  let authRequest;
+  let accountDialog;
   let subscriptionDialog;
   let openChannelOnPage;
   let disposed = false;
@@ -398,6 +508,8 @@ export function register(ctx) {
   }
 
   function translateNotice(notice) {
+    const parts = notice.split("。");
+    if (parts.length > 1 && parts.every(Boolean)) return parts.map(translateNotice).join(t("noticeSeparator"));
     for (const [pattern, key] of NOTICE_PATTERNS) {
       const match = pattern.exec(notice);
       if (match) return t(key, match.groups);
@@ -407,6 +519,32 @@ export function register(ctx) {
 
   function responseError(result, fallback) {
     return new Error(result?.error || result?.notice || fallback);
+  }
+
+  function accountLabel() {
+    return auth.value?.name || auth.value?.handle || t("accountTitle");
+  }
+
+  function refreshAuth() {
+    if (authRequest) return authRequest;
+    const request = ctx.plugin.invoke("authStatus").then((status) => {
+      if (!disposed && authRequest === request && typeof status?.loggedIn === "boolean") {
+        auth.value = publicAccount(status);
+      }
+    }).catch(() => {
+      // The feed can still report the session state if the account check fails.
+    }).finally(() => {
+      if (authRequest === request) authRequest = undefined;
+    });
+    authRequest = request;
+    return request;
+  }
+
+  function syncFeedAuth(loggedIn) {
+    if (typeof loggedIn !== "boolean" || loggedIn === auth.value?.loggedIn) return;
+    auth.value = { loggedIn };
+    if (loggedIn) void refreshAuth();
+    else authRequest = undefined;
   }
 
   function progressFor(video) {
@@ -549,7 +687,7 @@ export function register(ctx) {
     return [
       avatar
         ? h("img", { class: "yly-channel-avatar", src: avatar, alt: "", loading: "lazy", referrerpolicy: "no-referrer" })
-        : h("span", { class: "yly-channel-avatar", "aria-hidden": "true" }, Array.from(name)[0]),
+        : h("span", { class: "yly-channel-avatar", "aria-hidden": "true" }, Array.from(name.replace(/^@/, ""))[0]),
       h("span", { class: "yly-channel-info" }, [
         h("span", { class: "yly-channel-name", title: name }, name),
         meta ? h("span", { class: "yly-channel-meta", title: meta }, meta) : null,
@@ -562,6 +700,154 @@ export function register(ctx) {
       h("span", null, error),
       retry ? h(Button, { size: "small", onClick: retry }, () => t("retry")) : null,
     ]);
+  }
+
+  const AccountDialog = defineComponent({
+    name: "AccountDialog",
+    props: { onDismiss: Function, onAuth: Function },
+    setup(props) {
+      const editing = ref(false);
+      const input = ref("");
+      const fileInput = ref(null);
+      const reading = ref(false);
+      const error = ref("");
+      let dismissed = false;
+
+      onBeforeUnmount(() => {
+        dismissed = true;
+        input.value = "";
+        props.onDismiss?.();
+      });
+
+      async function readFile(event) {
+        const element = event.target;
+        const file = element.files?.[0];
+        element.value = "";
+        if (!file || reading.value || accountBusy.value) return;
+        reading.value = true;
+        error.value = "";
+        try {
+          const contents = await file.text();
+          if (!dismissed) input.value = contents;
+        } catch {
+          if (!dismissed) error.value = t("cookieFileFailed");
+        } finally {
+          reading.value = false;
+        }
+      }
+
+      async function verifyCookie() {
+        if (!input.value.trim() || reading.value || accountBusy.value) return;
+        accountBusy.value = "import";
+        error.value = "";
+        try {
+          const result = await ctx.plugin.invoke("importCookie", { text: input.value });
+          if (!result?.ok || !result.auth?.loggedIn) throw responseError(result, "loginFailed");
+          input.value = "";
+          ctx.ui.toast.success(translateNotice(result.notice || "loginSuccess"));
+          props.onAuth?.(result.auth);
+        } catch (err) {
+          error.value = message(err, "loginFailed");
+        } finally {
+          accountBusy.value = "";
+        }
+      }
+
+      async function signOut() {
+        if (accountBusy.value) return;
+        accountBusy.value = "logout";
+        error.value = "";
+        try {
+          const status = await ctx.plugin.invoke("logout");
+          if (status?.loggedIn !== false) throw responseError(status, "logoutFailed");
+          props.onAuth?.(status);
+        } catch (err) {
+          error.value = message(err, "logoutFailed");
+        } finally {
+          accountBusy.value = "";
+        }
+      }
+
+      return () => {
+        const busy = Boolean(accountBusy.value);
+        const showProfile = auth.value?.loggedIn && !editing.value;
+        return h("div", { class: "yly-dialog yly-account-dialog" }, [
+          showProfile ? [
+            h("div", { class: ["yly-video-banner", "yly-account-profile"] },
+              channelIdentity({ ...auth.value, name: accountLabel() })),
+            h("p", { class: "yly-account-hint" }, t("accountSaved")),
+            h("div", { class: "yly-dialog-actions" }, [
+              h(Button, { size: "small", disabled: busy, loading: accountBusy.value === "logout", onClick: signOut },
+                () => t("logout")),
+              h(Button, {
+                size: "small", variant: "primary", disabled: busy,
+                onClick() { error.value = ""; editing.value = true; },
+              }, () => t("updateCookie")),
+            ]),
+          ] : [
+            h("ol", { class: "yly-cookie-guide" }, [
+              h("li", null, [
+                h("strong", null, t("cookieExtensionTitle")),
+                h("span", null, t("cookieExtensionHint")),
+              ]),
+              h("li", null, [
+                h("strong", null, t("cookieCurlTitle")),
+                h("span", null, t("cookieCurlHint")),
+              ]),
+            ]),
+            h("p", { class: "yly-account-hint" }, t("cookieIncognitoHint")),
+            h("div", { class: "yly-cookie-file" }, [
+              h("input", { ref: fileInput, type: "file", accept: ".txt,.json,.curl,.sh,*/*", hidden: true, onChange: readFile }),
+              h(Button, {
+                size: "small", disabled: busy || reading.value, loading: reading.value,
+                onClick: () => fileInput.value?.click(),
+              }, () => t("chooseCookieFile")),
+            ]),
+            h(Textarea, {
+              modelValue: input.value,
+              placeholder: t("cookiePlaceholder"),
+              "aria-label": t("cookiePlaceholder"),
+              autocomplete: "off",
+              autocapitalize: "off",
+              spellcheck: false,
+              rows: 5,
+              disabled: busy || reading.value,
+              "onUpdate:modelValue": (value) => { input.value = value; },
+            }),
+            h("div", { class: "yly-dialog-actions" }, [
+              h(Button, {
+                variant: "primary", size: "small", disabled: busy || reading.value || !input.value.trim(),
+                loading: accountBusy.value === "import", onClick: verifyCookie,
+              }, () => t("verifyCookie")),
+            ]),
+          ],
+          error.value ? renderError(error.value) : null,
+        ]);
+      };
+    },
+  });
+
+  function openAccount() {
+    if (accountDialog || disposed) return;
+    if (!auth.value) void refreshAuth();
+    const handle = ctx.ui.openDialog({
+      title: t("accountTitle"),
+      component: AccountDialog,
+      props: {
+        onDismiss() {
+          if (accountDialog === handle) accountDialog = undefined;
+        },
+        onAuth(status) {
+          if (disposed) return;
+          accountDialog?.close();
+          authRequest = undefined;
+          auth.value = publicAccount(status);
+          pageSnapshot = null;
+          authRevision.value++;
+        },
+      },
+    });
+    accountDialog = handle;
   }
 
   const ImportSubsDialog = defineComponent({
@@ -696,7 +982,7 @@ export function register(ctx) {
 
   const VideoDetailDialog = defineComponent({
     name: "VideoDetailDialog",
-    props: { video: { type: Object, required: true }, onClose: Function },
+    props: { video: { type: Object, required: true }, onClose: Function, onRemoveWatchLater: Function },
     setup(props) {
       const info = ref(null);
       const error = ref("");
@@ -823,6 +1109,9 @@ export function register(ctx) {
 
       return () => {
         const current = info.value ?? props.video;
+        const id = videoKey(props.video);
+        const canRemove = id && props.onRemoveWatchLater && auth.value?.loggedIn;
+        const removing = removingWatchLater.value.has(id);
         const channel = current.channel ?? props.video.channel;
         const cover = imageUrl(current.cover || props.video.cover);
         const qualities = list(current.qualities);
@@ -877,11 +1166,19 @@ export function register(ctx) {
               playOption("subtitle", subtitleId, [{ value: "off", label: t("noSubtitle") }, ...subtitles]),
             ]),
             renderEpisodes(current.playlist),
-            h("div", { class: "yly-dialog-actions" }, [
-              h(Button, { variant: "primary", disabled: playing.value, loading: playing.value, onClick: playSelection },
-                () => t(current.playlist?.items?.length ? "playEpisode" : "playVideo")),
-            ]),
           ] : null,
+          info.value || canRemove ? h("div", { class: "yly-dialog-actions" }, [
+            canRemove ? h(Button, {
+              disabled: removing || playing.value,
+              loading: removing,
+              async onClick() {
+                if (await props.onRemoveWatchLater(id)) props.onClose?.();
+              },
+            }, () => t("removeWatchLater")) : null,
+            info.value ? h(Button, {
+              variant: "primary", disabled: playing.value || removing, loading: playing.value, onClick: playSelection,
+            }, () => t(current.playlist?.items?.length ? "playEpisode" : "playVideo")) : null,
+          ]) : null,
         ]);
       };
     },
@@ -893,6 +1190,7 @@ export function register(ctx) {
       item: { type: Object, required: true },
       getPlaylistItems: Function,
       isMobile: Boolean,
+      onRemoveWatchLater: Function,
     },
     setup(props) {
       const playing = ref(false);
@@ -916,12 +1214,16 @@ export function register(ctx) {
         const handle = ctx.ui.openDialog({
           title: t("detailTitle"),
           component: VideoDetailDialog,
-          props: { video: props.item, onClose: () => handle.close() },
+          props: {
+            video: props.item, onClose: () => handle.close(), onRemoveWatchLater: props.onRemoveWatchLater,
+          },
         });
       }
 
       return () => {
         const video = props.item;
+        const id = videoKey(video);
+        const canRemove = id && props.onRemoveWatchLater && auth.value?.loggedIn;
         const progress = progressFor(video);
         const views = video.views > 0
           ? t("viewCount", { count: new Intl.NumberFormat(t("numberLocale"), { notation: "compact" }).format(video.views) })
@@ -950,6 +1252,17 @@ export function register(ctx) {
             }, [h("span", { style: { width: `${progress.percent ?? 100}%` } })]),
           ]) : null,
           h("div", { class: ["yly-card-actions", props.isMobile && "yly-card-actions-visible"] }, [
+            canRemove ? h("button", {
+              class: "yly-icon-btn",
+              type: "button",
+              title: t("removeWatchLater"),
+              "aria-label": t("removeWatchLater"),
+              disabled: removingWatchLater.value.has(id),
+              onClick(event) {
+                event.stopPropagation();
+                return props.onRemoveWatchLater(id);
+              },
+            }, "×") : null,
             h("button", {
               class: "yly-icon-btn",
               type: "button",
@@ -1003,7 +1316,7 @@ export function register(ctx) {
       const sentinel = ref(null);
       const feed = ref(pageSnapshot);
       const tab = ref(feed.value?.tab ?? "updates");
-      const subFilter = ref(feed.value?.subFilter ?? "");
+      const subFilter = ref(feed.value?.subFilter ?? defaultSubFilter(tab.value));
       const keyword = ref(feed.value?.keyword ?? "");
       const previewChannel = ref(feed.value?.previewChannel ?? null);
       const busy = ref(feed.value ? "" : "replace");
@@ -1061,6 +1374,7 @@ export function register(ctx) {
         if (append && (busy.value || !feed.value?.hasMore || composing || debounceTimer != null)) return;
         const previous = feed.value;
         const revision = subscriptionRevision.value;
+        const accountRevision = authRevision.value;
         const seq = ++requestSeq;
         const query = {
           tab: tab.value,
@@ -1087,16 +1401,19 @@ export function register(ctx) {
         try {
           let useChannelLink = Boolean(channelQuery && append && previous.useChannelLink);
           let result = await ctx.plugin.invoke("listFeed", useChannelLink ? channelQuery : query);
-          if (seq !== requestSeq) return;
+          if (seq !== requestSeq || accountRevision !== authRevision.value) return;
           let subFilters = result.subFilters;
           if (channelQuery && !useChannelLink && String(result.activeSubFilter ?? query.subFilter) !== query.subFilter) {
             result = await ctx.plugin.invoke("listFeed", channelQuery);
-            if (seq !== requestSeq) return;
+            if (seq !== requestSeq || accountRevision !== authRevision.value) return;
             subFilters = result.subFilters?.length ? result.subFilters : subFilters;
             useChannelLink = true;
           }
           const items = mergeVideos(append ? previous.items : [], list(result.items));
-          const currentFilter = useChannelLink ? query.subFilter : String(result.activeSubFilter ?? query.subFilter);
+          const resultFilter = String(result.activeSubFilter ?? query.subFilter);
+          const currentFilter = useChannelLink || (query.tab === "library" && !LIBRARY_FILTERS.includes(resultFilter))
+            ? query.subFilter : resultFilter;
+          syncFeedAuth(result.loggedIn);
           if (revision === subscriptionRevision.value && Number.isFinite(result.subsCount)) subsCount.value = result.subsCount;
           feed.value = {
             tab: query.tab,
@@ -1113,13 +1430,14 @@ export function register(ctx) {
             nextCursor: result.nextCursor ?? "",
             nextPage: query.page + 1,
             subscriptionRevision: revision,
+            authRevision: accountRevision,
           };
           subFilter.value = currentFilter;
           pageSnapshot = feed.value;
           emptyAppends = append && items.length === previous.items.length ? emptyAppends + 1 : 0;
           retryEmptyAppend = emptyAppends > 0 && emptyAppends <= 2;
         } catch (err) {
-          if (seq !== requestSeq) return;
+          if (seq !== requestSeq || accountRevision !== authRevision.value) return;
           const label = message(err, "loadFailed");
           if (append) appendError.value = label;
           else if (feed.value) ctx.ui.toast.error(label);
@@ -1150,7 +1468,7 @@ export function register(ctx) {
       function selectTab(value) {
         if (value === tab.value) return;
         tab.value = value;
-        subFilter.value = "";
+        subFilter.value = defaultSubFilter(value);
         previewChannel.value = null;
         return reload({ clear: true, toTop: true });
       }
@@ -1190,6 +1508,41 @@ export function register(ctx) {
         return submitSearch();
       }
 
+      function onWatchLater() {
+        return feed.value?.tab === "library" && feed.value.subFilter === "watchlater" && !feed.value.keyword;
+      }
+
+      async function removeWatchLater(videoId) {
+        if (!onWatchLater() || !auth.value?.loggedIn || removingWatchLater.value.has(videoId)) return false;
+        const revision = authRevision.value;
+        removingWatchLater.value.add(videoId);
+        try {
+          const result = await ctx.plugin.invoke("removeFromWatchLater", { videoId });
+          if (disposed || revision !== authRevision.value) return false;
+          if (!result?.ok) {
+            const failure = result?.notice === ACCOUNT_ACTION_FAILED ? null : result;
+            throw responseError(failure, "removeWatchLaterFailed");
+          }
+          ctx.ui.toast.success(translateNotice(result.notice || "removedWatchLater"));
+          if (onWatchLater()) {
+            feed.value = { ...feed.value, items: feed.value.items.filter((item) => videoKey(item) !== videoId) };
+            pageSnapshot = feed.value;
+            if (canUsePage()) await reload({ forceRefresh: true });
+          }
+          return true;
+        } catch (err) {
+          if (disposed || revision !== authRevision.value) return false;
+          ctx.ui.toast.error(message(err, "removeWatchLaterFailed"));
+          if (err?.message === AUTH_EXPIRED_NOTICE || err?.message === WATCH_LATER_LOGIN_NOTICE) {
+            syncFeedAuth(false);
+            if (canUsePage()) void reload({ clear: true, forceRefresh: true });
+          }
+          return false;
+        } finally {
+          removingWatchLater.value.delete(videoId);
+        }
+      }
+
       function setupScrollObserver() {
         scrollObserver?.disconnect();
         scrollObserver = undefined;
@@ -1202,6 +1555,7 @@ export function register(ctx) {
 
       function checkOnOpen() {
         if (!canUsePage() || opening) return opening;
+        void refreshAuth();
         opening = (async () => {
           try {
             settings = (await ctx.plugin.getSettings())?.settings ?? settings;
@@ -1209,11 +1563,15 @@ export function register(ctx) {
             // Keep the last readable settings during a temporary host failure.
           }
           if (!canUsePage()) return;
-          if (!feed.value && requestSeq === 0 && TABS.includes(settings.defaultTab)) tab.value = settings.defaultTab;
+          if (!feed.value && requestSeq === 0 && TABS.includes(settings.defaultTab)) {
+            tab.value = settings.defaultTab;
+            subFilter.value = defaultSubFilter(tab.value);
+          }
           const autoRefresh = settings.refreshOnOpen !== false;
           const edited = Boolean(feed.value && keyword.value.trim() !== feed.value.keyword);
-          if (autoRefresh || !feed.value?.items.length || feed.value.subscriptionRevision !== subscriptionRevision.value || edited) {
-            void reload({ clear: edited, toTop: edited, forceRefresh: autoRefresh });
+          const accountChanged = Boolean(feed.value && feed.value.authRevision !== authRevision.value);
+          if (autoRefresh || !feed.value?.items.length || feed.value.subscriptionRevision !== subscriptionRevision.value || edited || accountChanged) {
+            void reload({ clear: edited || accountChanged, toTop: edited, forceRefresh: autoRefresh || accountChanged });
           } else maybeLoadMore(true);
         })().finally(() => { opening = undefined; });
         return opening;
@@ -1222,6 +1580,10 @@ export function register(ctx) {
       watch(sentinel, setupScrollObserver, { flush: "post" });
       watch(subscriptionRevision, () => {
         if (canUsePage()) void reload();
+      });
+      watch(authRevision, () => {
+        if (canUsePage()) void reload({ clear: true, forceRefresh: true });
+        else feed.value = null;
       });
       onMounted(() => {
         mounted = true;
@@ -1308,11 +1670,10 @@ export function register(ctx) {
       }
 
       function renderSubFilters() {
-        if (tab.value === "updates") return null;
-        const options = list(feed.value?.subFilters).map((option) => ({
-          ...option,
-          value: String(option.value),
-        }));
+        if (tab.value === "updates" || tab.value === "home") return null;
+        const options = tab.value === "library"
+          ? LIBRARY_FILTERS.map((value) => ({ value, label: t(value) }))
+          : list(feed.value?.subFilters).map((option) => ({ ...option, value: String(option.value) }));
         if (tab.value === "channels") {
           if (!options.some(({ value }) => value === "all" || value === "")) {
             options.unshift({ value: "all", label: "全部订阅" });
@@ -1330,7 +1691,7 @@ export function register(ctx) {
         if (tab.value === "explore" && !options.length) {
           options.push(...EXPLORE_FILTERS.map((value) => ({ value, label: value })));
         }
-        const label = t(tab.value === "explore" ? "category" : "channel");
+        const label = t(tab.value === "library" ? "playlistSection" : tab.value === "explore" ? "category" : "channel");
         const filters = options.map((option) => ({
           ...option,
           label: tab.value === "explore" ? t(option.label) :
@@ -1352,13 +1713,29 @@ export function register(ctx) {
         ]);
       }
 
+      function renderSignInEmpty() {
+        const updates = tab.value === "updates";
+        const hint = updates ? "updatesSignInHint" : tab.value === "library" ? "librarySignInHint" : "homeSignInHint";
+        const title = updates ? (subsCount.value ? "emptyFeed" : "noSubscriptions") : "signInTitle";
+        return h("div", { class: "yly-feed-empty" }, [
+          h(EmptyState, { title: t(title), text: t(hint) }),
+          h("div", { class: "yly-empty-actions" }, [
+            h(Button, { size: "small", variant: "primary", onClick: openAccount }, () => t("signInTitle")),
+            updates
+              ? h(Button, { size: "small", onClick: openSubscriptions }, () => t("importSubs"))
+              : h(Button, { size: "small", onClick: () => selectTab("explore") }, () => t("goExplore")),
+          ]),
+        ]);
+      }
+
       function renderFeed(items, matchingChannels) {
         if (!items.length && busy.value === "replace") return h("div", { class: "yly-page-center" }, [h(Loading)]);
         if (error.value) return renderError(error.value, () => reload());
         if (!items.length) {
           if (feed.value?.hasMore || matchingChannels.length) return null;
           const searching = Boolean(keyword.value.trim());
-          if (!searching && tab.value !== "explore" && !subsCount.value && !previewChannel.value) {
+          if (!searching && !auth.value?.loggedIn && Object.hasOwn(LOGIN_GUIDE_NOTICES, tab.value)) return renderSignInEmpty();
+          if (!searching && tab.value === "channels" && !subsCount.value && !previewChannel.value) {
             return h("div", { class: "yly-feed-empty" }, [
               h(EmptyState, { title: t("noSubscriptions"), text: t("noSubscriptionsHint") }),
               h("div", { class: "yly-empty-actions" }, [
@@ -1370,8 +1747,9 @@ export function register(ctx) {
           return h(EmptyState, { title: t(searching ? "emptySearch" : "emptyFeed") });
         }
         const getPlaylistItems = () => items;
+        const onRemoveWatchLater = onWatchLater() && auth.value?.loggedIn ? removeWatchLater : undefined;
         return h("div", { class: "yly-tile-grid" }, items.map((item) => h(YlyVideoCard, {
-          key: videoKey(item), item, getPlaylistItems, isMobile: props.isMobile,
+          key: videoKey(item), item, getPlaylistItems, isMobile: props.isMobile, onRemoveWatchLater,
         })));
       }
 
@@ -1391,6 +1769,8 @@ export function register(ctx) {
         const options = TABS.map((value) => ({ value, label: t(value) }));
         const items = feed.value?.items ?? [];
         const matchingChannels = feed.value?.matchedChannels ?? [];
+        const notice = feed.value?.notice;
+        const showNotice = notice && (auth.value?.loggedIn || notice !== LOGIN_GUIDE_NOTICES[tab.value]);
         return h("div", { ref: root, class: ["yly-page-root", props.isMobile && "yly-page-mobile"] }, [
           h("div", { class: "yly-toolbar" }, [
             h("div", { class: "yly-filter-row" }, [
@@ -1402,7 +1782,7 @@ export function register(ctx) {
             ]),
             renderSubFilters(),
           ]),
-          feed.value?.notice ? h("div", { class: "yly-notice", role: "status" }, translateNotice(feed.value.notice)) : null,
+          showNotice ? h("div", { class: "yly-notice", role: "status" }, translateNotice(notice)) : null,
           matchingChannels.length ? h("div", { class: "yly-matched-channels", onWheel: scrollPills },
             matchingChannels.map((channel) => renderMatchedChannel(channel, openChannel))) : null,
           renderFeed(items, matchingChannels),
@@ -1444,7 +1824,11 @@ export function register(ctx) {
       title: t("manifest.name"),
       icon: "tv",
       toolbarActions: computed(() => [{
-        label: subsCount.value > 0 ? t("manageSubs", { count: subsCount.value }) : t("importSubs"),
+        label: auth.value?.loggedIn ? accountLabel() : t("accountSignIn"),
+        ...(auth.value?.loggedIn ? { dot: "success" } : {}),
+        onClick: openAccount,
+      }, {
+        label: auth.value?.loggedIn || subsCount.value > 0 ? t("manageSubs", { count: subsCount.value }) : t("importSubs"),
         onClick: openSubscriptions,
       }]),
       component: YouTubePage,
@@ -1510,6 +1894,7 @@ export function register(ctx) {
     }],
     dispose() {
       disposed = true;
+      accountDialog?.close();
       subscriptionDialog?.close();
       pageSnapshot = null;
       disposeTranslations();

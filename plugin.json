@@ -2,7 +2,7 @@
   "apiVersion": "2.0",
   "id": "lzc-movie-youtube",
   "name": "YouTube 订阅",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "minAppVersion": "1.0.8",
   "author": "AXY520",
   "description": "订阅与浏览 YouTube 频道更新、探索热门与播放列表，支持链接直达、CSV/OPML 批量导入、4K 高画质原生播放、多音轨与可选 AI 双语字幕",
@@ -25,8 +25,8 @@
   },
   "uninstall": {
     "dataDescription": {
-      "zh": "本地订阅的 YouTube 频道列表与播放续播进度",
-      "en": "Subscribed YouTube channels and playback resume progress"
+      "zh": "本地订阅的 YouTube 频道列表、播放续播进度和 YouTube 账号登录凭证",
+      "en": "Subscribed YouTube channels, playback resume progress, and YouTube account credentials"
     }
   },
   "settings": [
@@ -37,8 +37,10 @@
       "default": "updates",
       "frontendReadable": true,
       "options": [
+        { "value": "home", "label": "推荐首页" },
         { "value": "updates", "label": "订阅更新" },
         { "value": "channels", "label": "订阅频道" },
+        { "value": "library", "label": "我的片单" },
         { "value": "explore", "label": "探索发现" }
       ]
     },

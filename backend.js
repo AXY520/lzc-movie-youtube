@@ -7,12 +7,30 @@ const CHANNEL_ID = /^UC[A-Za-z0-9_-]{22}$/;
 const PLAYLIST_ID = /^PL[A-Za-z0-9_-]{8,100}$/;
 const UPLOADS = "EgZ2aWRlb3PyBgQKAjoA";
 const EXPLORE = [
-  { value: "music", label: "音乐", channelId: "UC-9-kyTW8ZkZNDHQJ6FgpwQ" },
-  { value: "gaming", label: "游戏", channelId: "UCOpNcN46UbXVtpKMrmU4Abg" },
-  { value: "news", label: "新闻", channelId: "UCYfdidRxbB8Qhf0Nx7ioOYw" },
-  { value: "live", label: "直播", channelId: "UC4R8DWoMoI7CAwX8_LjQHig" },
+  { value: "music", label: "音乐", channelId: "UC-9-kyTW8ZkZNDHQJ6FgpwQ",
+    search: { query: "Official Music Video MV", params: "EgIQAQ%3D%3D" } },
+  { value: "gaming", label: "游戏", channelId: "UCOpNcN46UbXVtpKMrmU4Abg",
+    search: { query: "游戏 实况 OR gaming gameplay", params: "EgIQAQ%3D%3D" } },
+  { value: "news", label: "新闻", channelId: "UCYfdidRxbB8Qhf0Nx7ioOYw",
+    search: { query: "新闻 OR news today", params: "EgIIAw%3D%3D" } },
+  { value: "live", label: "直播", channelId: "UC4R8DWoMoI7CAwX8_LjQHig",
+    search: { query: "live 直播", params: "EgJAAQ%3D%3D" } },
 ];
 const ALL_CHANNELS = { value: "all", label: "全部订阅" };
+const LIBRARY = [
+  { value: "watchlater", label: "稍后观看", browseId: "VLWL", playlistId: "WL" },
+  { value: "history", label: "观看历史", browseId: "FEhistory" },
+  { value: "liked", label: "赞过的视频", browseId: "VLLL", playlistId: "LL" },
+];
+const AUTH_KEY = "auth:v1";
+const AUTH_IMPORT = "auth-import:v1";
+const SUBS_CACHE = "yt-subs-official:v1";
+const CHANNELS_CACHE = "yt-channels-official:v1";
+const SUBS_REVISION = "yt-subs-revision:v1";
+const WATCH_LATER_REVISION = "yt-watchlater-revision:v1";
+const AUTH_EXPIRED = "YouTube 登录已失效，请重新导入 Cookie";
+const COOKIE_INCOMPLETE = "未检测到完整登录凭证，请使用扩展导出 cookies.txt / JSON 或右键网络请求「复制为 cURL」粘贴";
+const COOKIE_NAME = /^[!#$%&'*+.^_\x60|~0-9A-Za-z-]+$/;
 const WEB = {
   client: { clientName: "WEB", clientVersion: "2.20250312.04.00" },
   ua: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/133.0.0.0 Safari/537.36",
@@ -41,7 +59,8 @@ const IMG_TTL = 86400;
 const IMAGE_HOST = /^(?:i[0-9]?\.ytimg\.com|img\.youtube\.com|yt[0-9]\.googleusercontent\.com|yt[0-9]\.ggpht\.com|lh[0-9]\.googleusercontent\.com)$/i;
 const VTT_TYPE = "text/vtt; charset=utf-8";
 const AI_TARGETS = { "zh-CN": "简体中文", "zh-TW": "繁體中文", en: "English" };
-const MEDIA_RENDERERS = new Set(["videoRenderer", "gridVideoRenderer", "playlistVideoRenderer", "compactVideoRenderer"]);
+const MEDIA_RENDERERS = new Set(["videoRenderer", "gridVideoRenderer", "playlistVideoRenderer", "compactVideoRenderer",
+  "videoCardRenderer"]);
 const SUFFIX = { master: "master.m3u8", media: "media.m3u8", seg: "segment.m4s",
   sub: "sub.m3u8", vtt: "captions.vtt", stream: "video.mp4" };
 
@@ -98,10 +117,14 @@ function localizedCount(value) {
   return integer(/^\d[\d, ]*$/.test(value) ? value.replace(/[, ]/g, "") : 0);
 }
 
-function digest(value) {
+function hashInput(value) {
   const bytes = new TextEncoder().encode(value);
   const binary = Array.from(bytes, byte => String.fromCharCode(byte)).join("");
-  return host.crypto.hash("sha256", btoa(binary)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return btoa(binary);
+}
+
+function digest(value) {
+  return host.crypto.hash("sha256", hashInput(value)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
 function parseUrl(value, base) {
@@ -123,12 +146,13 @@ function upstreamUrl(value, base) {
   return url.href;
 }
 
-function apiRequest(path, body, client = WEB) {
+function apiRequest(path, body, client = WEB, acct) {
   return {
     url: API + path + "?prettyPrint=false",
     method: "POST",
-    headers: { "Content-Type": "application/json", "User-Agent": client.ua },
+    headers: { "Content-Type": "application/json", "User-Agent": client.ua, ...(acct ? authHeaders(acct.cookie, client) : {}) },
     timeoutMs: 6500,
+    ...(acct ? { followRedirect: false } : {}),
     body: JSON.stringify({ context: { client: { ...client.client, hl: "zh-CN", gl: "US" } }, ...body }),
   };
 }
@@ -137,19 +161,28 @@ async function fetchOne({ url, ...options }) {
   return host.fetch(url, options);
 }
 
-async function inner(path, body, client) {
+async function inner(path, body, client, acct) {
   let response;
   try {
-    response = await fetchOne(apiRequest(path, body, client));
+    response = await fetchOne(apiRequest(path, body, client, acct));
   } catch {
     throw new Error("YouTube 网络请求失败，请稍后重试");
   }
+  if (acct && (response?.status === 401 || response?.status === 403 || (response?.status >= 300 && response?.status < 400))) {
+    throw new LoginExpired();
+  }
   if (!response?.ok) throw new Error("YouTube 请求失败（HTTP " + (response?.status || 0) + "）");
+  let raw;
   try {
-    return await response.json();
+    raw = await response.json();
   } catch {
     throw new Error("YouTube 返回了无法读取的数据");
   }
+  if (acct && path !== "player" && (loginRejected(raw) || raw?.responseContext?.mainAppWebResponseContext?.loggedOut === true)) {
+    throw new LoginExpired();
+  }
+  if (!raw || typeof raw !== "object" || raw.error) throw new Error("YouTube 返回了无法读取的数据");
+  return raw;
 }
 
 async function batch(requests) {
@@ -174,6 +207,160 @@ function* walk(root) {
 function find(root, key) {
   for (const node of walk(root)) if (node[key]) return node[key];
   return null;
+}
+
+function youtubeCookieDomain(domain) {
+  return /^\.?(?:www\.)?youtube\.com$/i.test(domain);
+}
+
+function curlCookieHeaders(source) {
+  const cmd = /\^(?:"|[ \t]*\r?\n)/.test(source);
+  let command = source.replace(/[\\^\x60][ \t]*\r?\n/g, " ");
+  if (cmd) command = command.replace(/\^(["^&|<>])/g, "$1");
+  const tokens = command.match(/(?:\$?'(?:[^']|'')*'|"(?:\\.|[^"\\])*"|[^\s'"]+)+/g) || [];
+  const unquote = token => {
+    if (/^\$?'[\s\S]*'$/.test(token)) return token.slice(token.startsWith("$") ? 2 : 1, -1).replace(/''/g, "'");
+    if (/^"[\s\S]*"$/.test(token)) return token.slice(1, -1).replace(/\\(["\\])|\x60(["\x60])/g, "$1$2");
+    return token;
+  };
+  const headers = [];
+  for (let index = 1; index < tokens.length; index++) {
+    const option = /^(--header|--cookie)(?:=(.+))?$|^(-H|-b)(.*)$/.exec(tokens[index]);
+    if (!option) continue;
+    const value = unquote(option[2] || option[4] || tokens[++index] || "");
+    if (option[1] === "--cookie" || option[3] === "-b") headers.push(value);
+    else if (/^cookie:/i.test(value)) headers.push(value.slice(7));
+  }
+  if (/\bInvoke-(?:WebRequest|RestMethod)\b/i.test(source)) {
+    const header = /(?:^|[\s{])["']?cookie["']?\s*=\s*(?:"([^"\r\n]*)"|'([^'\r\n]*)')/i.exec(source);
+    if (header) headers.push(header[1] ?? header[2]);
+    for (const match of source.matchAll(/System\.Net\.Cookie\(\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*"[^"]*"\s*,\s*"([^"]*)"\s*\)/gi)) {
+      if (youtubeCookieDomain(match[3])) headers.push(match[1] + "=" + match[2]);
+    }
+  }
+  return headers;
+}
+
+function cookiePairs(headers) {
+  const cookies = new Map();
+  for (const header of headers) {
+    for (const part of header.split(";")) {
+      const equal = part.indexOf("=");
+      if (equal < 1) continue;
+      const name = part.slice(0, equal).trim();
+      const value = part.slice(equal + 1).trim();
+      if (COOKIE_NAME.test(name) && /^[\x21\x23-\x2b\x2d-\x3a\x3c-\x5b\x5d-\x7e]+$/.test(value)) {
+        cookies.set(name, value);
+      }
+    }
+  }
+  return cookies;
+}
+
+function parseYouTubeCookieInput(rawText) {
+  const source = typeof rawText === "string" ? rawText.trim() : "";
+  if (source.length > 1024 * 1024) throw new Error("导入内容超过 1 MiB，请仅导出 YouTube 网站的 Cookie");
+  let headers = [];
+  if (/^[\[{]/.test(source)) {
+    let data;
+    try { data = JSON.parse(source); } catch { throw new Error(COOKIE_INCOMPLETE); }
+    const rows = Array.isArray(data) ? data : data?.cookies;
+    if (Array.isArray(rows)) {
+      headers = rows.filter(row => row && (row.domain == null || youtubeCookieDomain(row.domain)) &&
+        typeof row.name === "string" && COOKIE_NAME.test(row.name) && typeof row.value === "string" && !/[;\r\n]/.test(row.value))
+        .map(row => row.name + "=" + row.value);
+    } else if (data && typeof data === "object") {
+      headers = Object.entries(data).filter(([name, value]) => COOKIE_NAME.test(name) &&
+        typeof value === "string" && !/[;\r\n]/.test(value))
+        .map(([name, value]) => name + "=" + value);
+    }
+  } else if (/^# Netscape HTTP Cookie File|\t(?:TRUE|FALSE)\t/mi.test(source)) {
+    for (const line of source.split(/\r?\n/)) {
+      const row = line.replace(/^#HttpOnly_/i, "").split("\t");
+      if (row.length === 7 && youtubeCookieDomain(row[0]) && COOKIE_NAME.test(row[5]) && !/[;\r\n]/.test(row[6])) {
+        headers.push(row[5] + "=" + row[6]);
+      }
+    }
+  } else {
+    headers = Array.from(source.matchAll(/^[ \t]*cookie:[ \t]*([^\r\n]*)/gim), match => match[1]);
+    if (!headers.length) {
+      headers = /^(?:&\s*)?curl(?:\.exe)?\s|\bInvoke-(?:WebRequest|RestMethod)\b/i.test(source)
+        ? curlCookieHeaders(source) : [source];
+    }
+  }
+  const cookies = cookiePairs(headers);
+  const hasAny = names => names.some(name => cookies.has(name));
+  if (!hasAny(["SAPISID", "__Secure-3PAPISID", "__Secure-1PAPISID"]) ||
+    !hasAny(["SID", "__Secure-3PSID", "__Secure-1PSID", "LOGIN_INFO"])) {
+    throw new Error(COOKIE_INCOMPLETE);
+  }
+  return Array.from(cookies, ([name, value]) => name + "=" + value).join("; ");
+}
+
+function authHeaders(cookie, client) {
+  const cookies = cookiePairs([cookie]);
+  const ts = Math.floor(Date.now() / 1000);
+  const one = cookies.get("__Secure-1PAPISID");
+  const three = cookies.get("__Secure-3PAPISID");
+  const tokens = [["SAPISIDHASH", cookies.get("SAPISID") || three], ["SAPISID1PHASH", one], ["SAPISID3PHASH", three]];
+  const authorization = tokens.filter(([, value]) => value).map(([name, value]) => {
+    const bytes = atob(host.crypto.hash("sha1", hashInput(ts + " " + value + " " + YOUTUBE)));
+    const hex = Array.from(bytes, byte => byte.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+    return name + " " + ts + "_" + hex;
+  }).join(" ");
+  const clientName = { WEB: "1", ANDROID: "3", IOS: "5" }[client.client.clientName];
+  return {
+    Cookie: cookie, Authorization: authorization, Origin: YOUTUBE, Referer: YOUTUBE + "/", "X-Origin": YOUTUBE,
+    "X-Youtube-Client-Name": clientName, "X-Youtube-Client-Version": client.client.clientVersion, "X-Goog-AuthUser": "0",
+  };
+}
+
+class LoginExpired extends Error {
+  constructor() { super(AUTH_EXPIRED); }
+}
+
+function loginRejected(raw) {
+  if (["UNAUTHENTICATED", "PERMISSION_DENIED", "LOGIN_REQUIRED"].includes(raw?.error?.status) ||
+    [401, 403].includes(raw?.error?.code)) return true;
+  const message = raw?.error?.message || text(find(raw?.alerts, "alertRenderer")?.text) ||
+    text(find(raw, "messageRenderer")?.text);
+  return /sign[\s-]*in|log[\s-]*in|未登录|未登入|请(?:先)?登录|請(?:先)?登入/i.test(message);
+}
+
+function publicAuth(acct) {
+  const loggedIn = Boolean(acct?.cookie);
+  return { loggedIn, name: loggedIn ? acct.name || "YouTube 账号" : "", handle: loggedIn ? acct.handle || "" : "",
+    avatar: loggedIn ? acct.avatar || "" : "", updatedAt: loggedIn ? acct.updatedAt || 0 : 0 };
+}
+
+function accountScope(acct) {
+  return acct ? digest(JSON.stringify([acct.cookie, acct.updatedAt])) : "";
+}
+
+function invalidateOfficialSubscriptions() {
+  kvSet(SUBS_REVISION, host.crypto.randomHex(12));
+  host.kv.delete(SUBS_CACHE);
+  host.kv.delete(CHANNELS_CACHE);
+}
+
+function clearAuth() {
+  host.kv.delete(AUTH_KEY);
+  invalidateOfficialSubscriptions();
+}
+
+function expireAuth(acct) {
+  if (accountScope(kvGet(AUTH_KEY)) === accountScope(acct)) clearAuth();
+}
+
+function accountProfile(raw) {
+  const header = find(raw, "activeAccountHeaderRenderer");
+  const selected = header || Array.from(walk(raw), node => node.accountItemRenderer)
+    .find(row => row?.isSelected);
+  return {
+    name: text(selected?.accountName || selected?.channelName),
+    handle: handleFrom(text(selected?.channelHandle || selected?.handle)),
+    avatar: image(selected?.accountPhoto || selected?.accountAvatar),
+  };
 }
 
 function handleFrom(value) {
@@ -222,19 +409,41 @@ function videoCard(row) {
   };
 }
 
-function rendererCard(row, channel, playlistId, lockup) {
-  const endpoint = row.shortBylineText?.runs?.[0]?.navigationEndpoint ||
-    row.ownerText?.runs?.[0]?.navigationEndpoint || row.longBylineText?.runs?.[0]?.navigationEndpoint;
-  let owner = endpoint ? channelCard({ navigationEndpoint: endpoint,
-    title: row.shortBylineText || row.ownerText || row.longBylineText }) : channel;
+function accessibleDuration(row) {
+  const label = row.accessibility?.accessibilityData?.label || row.title?.accessibility?.accessibilityData?.label || "";
+  const clock = /(?:^|[^\d:])(\d+(?::\d{2}){1,2})\s*$/.exec(label)?.[1];
+  if (clock) return clock;
+  const phrase = /(?:\d+\s*(?:小时|小時|分钟?|分鐘?|秒|hours?|minutes?|seconds?)[\s,，]*)+$/i.exec(label);
+  let total = 0;
+  for (const [, count, unit] of (phrase?.[0] || "").matchAll(/(\d+)\s*(小时|小時|分钟?|分鐘?|秒|hours?|minutes?|seconds?)/gi)) {
+    total += Number(count) * (/^(?:小|h)/i.test(unit) ? 3600 : /^(?:分|m)/i.test(unit) ? 60 : 1);
+  }
+  return timeText(total);
+}
+
+function rendererCard(row, channel, playlistId, kind) {
+  const byline = row.bylineText || row.shortBylineText || row.ownerText || row.longBylineText;
+  const endpoint = [byline, row.ownerText, row.longBylineText].map(value => find(value, "browseEndpoint"))
+    .find(value => id(value?.browseId, CHANNEL_ID));
+  let owner = endpoint || (row.bylineText && text(byline))
+    ? channelCard({ navigationEndpoint: { browseEndpoint: endpoint }, title: byline }) : channel;
   let title = text(row.title);
   let cover = image(row.thumbnail);
   let durationText = text(row.lengthText);
   let viewsText = text(row.viewCountText || row.shortViewCountText);
   let publishedText = text(row.publishedTimeText);
   let isLive = Boolean(row.isLive);
+  if (row.metadataText) {
+    const segments = text(row.metadataText).split(/[•·・]/).map(value => value.trim());
+    const isPublished = value => /前|ago|yesterday|today|\d{4}年|\d{4}-\d{2}-\d{2}/i.test(value);
+    const stats = /^(.*?(?:观看|觀看|\bviews?(?=\b|\d)))\s*(.+)$/i.exec(segments[0]);
+    if (segments.length === 1 && stats && isPublished(stats[2])) segments.splice(0, 1, stats[1], stats[2].trim());
+    if (segments.length === 1 && row.metadataText.runs) segments.unshift(...row.metadataText.runs.map(run => text(run.text).trim()));
+    viewsText ||= segments.find(value => /观看|觀看|\bviews?\b/i.test(value) && !isPublished(value)) || "";
+    publishedText ||= segments.find(value => isPublished(value) && !/观看|觀看|\bviews?\b/i.test(value)) || "";
+  }
   const thumb = row.contentImage?.thumbnailViewModel;
-  if (lockup) {
+  if (kind === "lockupViewModel") {
     const meta = row.metadata?.lockupMetadataViewModel;
     title = text(meta?.title);
     cover = image(thumb?.image);
@@ -266,6 +475,7 @@ function rendererCard(row, channel, playlistId, lockup) {
     if (!durationText && timeSeconds(label)) durationText = label;
     if (overlay?.style === "LIVE" || /LIVE/.test(overlay?.badgeStyle || "")) isLive = true;
   }
+  if (!durationText && kind === "videoCardRenderer") durationText = accessibleDuration(row);
   isLive ||= (row.badges || []).some(badge => /LIVE_NOW/.test(badge.metadataBadgeRenderer?.style || ""));
   const videoId = id(row.videoId || row.contentId, VIDEO_ID);
   return videoId && videoCard({ videoId, title, cover, duration: integer(row.lengthSeconds) || timeSeconds(durationText),
@@ -299,14 +509,16 @@ function extract(raw, fallbackChannelId, playlistId, continuing, { allowPageChan
       if (!row) continue;
       const lockup = key === "lockupViewModel" && row.contentType === "LOCKUP_CONTENT_TYPE_VIDEO";
       if (lockup || MEDIA_RENDERERS.has(key)) {
-        const item = rendererCard(row, channel, playlistId, lockup);
+        const item = rendererCard(row, channel, playlistId, key);
         if (item && !items.has(item.videoId)) items.set(item.videoId, item);
-      } else if (key === "channelRenderer") {
+      } else if (key === "channelRenderer" || key === "gridChannelRenderer") {
         const item = channelCard(row);
         if (item.channelId && !channels.has(item.channelId)) channels.set(item.channelId, item);
       } else if (key === "continuationItemRenderer") {
         token ||= row.continuationEndpoint?.continuationCommand?.token ||
           row.button?.buttonRenderer?.command?.continuationCommand?.token || "";
+      } else if (key === "continuations" && Array.isArray(row)) {
+        token ||= row[0]?.nextContinuationData?.continuation || row[0]?.reloadContinuationData?.continuation || "";
       }
     }
   }
@@ -316,25 +528,41 @@ function extract(raw, fallbackChannelId, playlistId, continuing, { allowPageChan
 }
 
 async function remotePage(path, body, input, channelId = "", playlistId = "", opts = {}) {
-  const allowPageChannel = opts.allowPageChannel !== false;
-  const scope = JSON.stringify([path, body, allowPageChannel]);
+  const { allowPageChannel = true, fallbackSearch, acct, fetchPage, revision } = opts;
+  const scopeParts = [path, body, allowPageChannel];
+  if (fallbackSearch) scopeParts.push(fallbackSearch);
+  if (acct) scopeParts.push(accountScope(acct), revision);
+  const scope = JSON.stringify(scopeParts);
   const size = pageSize(input.pageSize);
   const page = integer(input.page) || 1;
   const cursor = String(input.cursor || "");
   let checkpoint = cursor.startsWith("yt:") ? kvGet("cursor:v1:" + cursor) : null;
-  if (cursor.startsWith("yt:") && checkpoint?.scope !== scope) {
+  if ((cursor.startsWith("yt:") && checkpoint?.scope !== scope) || (acct && cursor && !checkpoint)) {
     return { items: [], hasMore: false, nextCursor: "", notice: "翻页已过期，请重新刷新列表" };
   }
   if (cursor && !checkpoint) checkpoint = { token: cursor };
-  let { items = [], matchedChannels = [], title = "", token = "" } = checkpoint || {};
+  let { items = [], matchedChannels = [], title = "", token = "", searching = false } = checkpoint || {};
   let pending = !checkpoint || Boolean(token);
+  if (fallbackSearch && !searching) pending = true;
   let skip = cursor ? 0 : (page - 1) * size;
   const seen = new Set(checkpoint?.seen || []);
+  let notice = "";
   // A page may span multiple upstream batches. Keep unread rows with the continuation.
   for (let calls = 0; calls < 4 && pending && items.length < skip + size; calls++) {
     const priorToken = token;
-    const result = extract(await inner(path, priorToken ? { continuation: priorToken } : body),
-      channelId, playlistId, Boolean(priorToken), { allowPageChannel });
+    const useSearch = searching || (fallbackSearch && (checkpoint || calls > 0) && !priorToken);
+    const requestPath = useSearch ? "search" : path;
+    const requestBody = priorToken ? { continuation: priorToken } : useSearch ? fallbackSearch : body;
+    let result;
+    try {
+      result = fetchPage ? await fetchPage(requestBody) :
+        extract(await inner(requestPath, requestBody, WEB, acct), channelId, playlistId, Boolean(priorToken), { allowPageChannel });
+    } catch (error) {
+      if (!useSearch || items.length <= skip) throw error;
+      notice = "YouTube 搜索续页暂不可用，请稍后重试";
+      break;
+    }
+    searching = Boolean(useSearch);
     for (const item of result.items) {
       if (seen.has(item.videoId)) continue;
       seen.add(item.videoId);
@@ -347,17 +575,17 @@ async function remotePage(path, body, input, channelId = "", playlistId = "", op
     }
     title ||= result.title;
     token = result.token === priorToken ? "" : result.token;
-    pending = Boolean(token);
+    pending = Boolean(token || (fallbackSearch && !searching));
   }
   if (skip > items.length && pending) skip = items.length;
   const remaining = items.slice(skip + size);
   let nextCursor = "";
-  if (remaining.length || token) {
+  if (remaining.length || pending) {
     nextCursor = "yt:" + host.crypto.randomHex(12);
-    kvSet("cursor:v1:" + nextCursor, { scope, items: remaining, matchedChannels, title, token,
-      seen: Array.from(seen).slice(-1500) }, 1800);
+    kvSet("cursor:v1:" + nextCursor, { scope, items: remaining, matchedChannels, title, token, searching,
+      seen: fallbackSearch ? Array.from(seen) : Array.from(seen).slice(-1500) }, 1800);
   }
-  return { items: items.slice(skip, skip + size), matchedChannels, title, hasMore: Boolean(nextCursor), nextCursor };
+  return { items: items.slice(skip, skip + size), matchedChannels, title, hasMore: Boolean(nextCursor), nextCursor, notice };
 }
 
 function pageSize(value) {
@@ -489,6 +717,92 @@ function channelPage(channelId, input) {
 
 function playlistPage(playlistId, input) {
   return remotePage("browse", { browseId: "VL" + playlistId }, input, "", playlistId);
+}
+
+async function officialSubscriptions(acct, input) {
+  const scope = accountScope(acct);
+  const revision = kvGet(SUBS_REVISION);
+  return remotePage("browse", { browseId: "FEsubscriptions" }, input, "", "", {
+    acct, revision, allowPageChannel: false,
+    async fetchPage(body) {
+      if (!body.continuation && !input.forceRefresh) {
+        const cached = kvGet(SUBS_CACHE);
+        if (cached?.scope === scope && cached.revision === revision) return cached.page;
+      }
+      const raw = await inner("browse", body, WEB, acct);
+      const page = extract(raw, "", "", Boolean(body.continuation), { allowPageChannel: false });
+      if (!body.continuation) {
+        if (!page.items.length && !page.token && !raw.contents) throw new LoginExpired();
+        if (accountScope(kvGet(AUTH_KEY)) === scope && kvGet(SUBS_REVISION) === revision) {
+          kvSet(SUBS_CACHE, { scope, revision, page }, 300);
+        }
+      }
+      return page;
+    },
+  });
+}
+
+async function officialChannels(acct, forceRefresh) {
+  const scope = accountScope(acct);
+  const revision = kvGet(SUBS_REVISION);
+  const cached = forceRefresh ? null : kvGet(CHANNELS_CACHE);
+  if (cached?.scope === scope && cached.revision === revision) return cached.items;
+  const deadline = deadlineWithin(20000);
+  const channels = new Map();
+  const tokens = new Set();
+  let token = "";
+  do {
+    const body = token ? { continuation: token } : { browseId: "FEchannels" };
+    const result = extract(await inner("browse", body, WEB, acct), "", "", Boolean(token), { allowPageChannel: false });
+    for (const channel of result.matchedChannels) channels.set(channel.channelId, channel);
+    tokens.add(token);
+    token = tokens.has(result.token) ? "" : result.token;
+  } while (token && Date.now() + 6500 < deadline);
+  const items = Array.from(channels.values());
+  if (!token && accountScope(kvGet(AUTH_KEY)) === scope && kvGet(SUBS_REVISION) === revision) {
+    kvSet(CHANNELS_CACHE, { scope, revision, items }, 600);
+  }
+  return items;
+}
+
+async function subscriptionFeed(acct, local, input) {
+  if (acct) {
+    try {
+      return await officialSubscriptions(acct, input);
+    } catch (error) {
+      if (error instanceof LoginExpired) expireAuth(acct);
+      const data = local.length ? await rssFeed(local, input) : {};
+      const notice = error instanceof LoginExpired ? AUTH_EXPIRED + "，已切换到本地订阅" :
+        "YouTube 官方订阅暂不可用，已切换到本地订阅";
+      return { ...data, notice: [notice, data.notice].filter(Boolean).join("。"),
+        ...(error instanceof LoginExpired ? { loggedIn: false } : {}) };
+    }
+  }
+  return local.length ? rssFeed(local, input) : { notice: "暂无订阅，可搜索或粘贴频道链接添加" };
+}
+
+async function accountFeed(acct, browseId, playlistId, input) {
+  return remotePage("browse", { browseId }, input, "", playlistId, {
+    acct, allowPageChannel: false, revision: playlistId === "WL" ? kvGet(WATCH_LATER_REVISION) : null,
+    async fetchPage(body) {
+      const raw = await inner("browse", body, WEB, acct);
+      const page = extract(raw, "", playlistId, Boolean(body.continuation), { allowPageChannel: false });
+      if (browseId === "FEwhat_to_watch" && !body.continuation && !page.items.length && !page.token) throw new LoginExpired();
+      return page;
+    },
+  });
+}
+
+async function accountMutation(path, body, acct) {
+  try {
+    const raw = await inner(path, body, WEB, acct);
+    if ((raw.status && !["STATUS_SUCCEEDED", "SUCCESS"].includes(raw.status)) ||
+      find(raw.alerts, "alertRenderer")?.type === "ERROR") throw new Error();
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof LoginExpired) expireAuth(acct);
+    return { ok: false, notice: error instanceof LoginExpired ? AUTH_EXPIRED : "YouTube 账号操作失败，请稍后重试" };
+  }
 }
 
 function resolveRequest(handle) {
@@ -681,21 +995,31 @@ function playabilityMessage(raw) {
 
 async function player(videoId, force = false, previous = null) {
   const key = "player:v1:" + videoId;
-  const cached = kvGet(key);
-  if (cached && (!force || (previous && cached.at > previous.playerAt)) && !expired(cached.sample)) return cached;
+  const usable = cached => cached && (!force || (previous && cached.at > previous.playerAt)) && !expired(cached.sample);
+  const anonymous = kvGet(key);
+  if (usable(anonymous)) return anonymous;
+  const acct = kvGet(AUTH_KEY);
+  const scope = accountScope(acct);
+  const authKey = scope && "player:v1:account:" + scope + ":" + videoId;
+  const authenticated = authKey ? kvGet(authKey) : null;
+  if (usable(authenticated)) return authenticated;
   let metadata;
   let failure;
-  for (const client of PLAY_CLIENTS) {
+  const attempts = PLAY_CLIENTS.map(client => ({ client }));
+  if (acct) attempts.push(...[PLAY_CLIENTS[1], PLAY_CLIENTS[0], WEB].map(client => ({ client, auth: acct })));
+  for (const { client, auth } of attempts) {
     try {
-      const raw = await inner("player", { videoId, contentCheckOk: true, racyCheckOk: true }, client);
+      if (auth && accountScope(kvGet(AUTH_KEY)) !== scope) break;
+      const raw = await inner("player", { videoId, contentCheckOk: true, racyCheckOk: true }, client, auth);
+      if (auth && accountScope(kvGet(AUTH_KEY)) !== scope) break;
       const info = streamInfo(raw);
       const isLive = Boolean(raw.videoDetails?.isLive || raw.microformat?.playerMicroformatRenderer?.liveBroadcastDetails?.isLiveNow);
       if (raw.playabilityStatus?.status === "OK" && streamMode(info, isLive)) {
         const captionTracks = getCaptionTracks(raw).length ? null : metadata?.raw?.captions;
         const sample = info.video[0]?.url || info.hls || directUrl(info.files[0]);
         const response = { raw: captionTracks ? { ...raw, captions: captionTracks } : raw, sample, ua: client.ua,
-          captionUa: captionTracks ? metadata.ua : client.ua, at: Date.now() };
-        kvSet(key, response, PLAYER_TTL);
+          captionUa: captionTracks ? metadata.ua : client.ua, at: Date.now(), ...(auth ? { account: scope } : {}) };
+        kvSet(auth ? authKey : key, response, PLAYER_TTL);
         return response;
       }
       if (!metadata || (!metadata.raw.videoDetails && raw.videoDetails)) {
@@ -828,7 +1152,7 @@ function rankedVideo(tracks, options) {
 }
 
 async function openSession(videoId, options, force = false, previous = null) {
-  const { raw, ua, captionUa, at } = await player(videoId, force, previous);
+  const { raw, ua, captionUa, at, account } = await player(videoId, force, previous);
   const info = streamInfo(raw);
   const item = detailCard(raw, videoId);
   const mode = raw.playabilityStatus?.status === "OK" ? streamMode(info, item.isLive) : "";
@@ -843,7 +1167,7 @@ async function openSession(videoId, options, force = false, previous = null) {
   });
   const session = { videoId, options, ua, captionUa, item, mode, subs, generation: host.crypto.randomHex(8),
     video: rankedVideo(info.video, options), audio: audioOptions(info.audio, options.audioLang),
-    mp4: directUrl(files[0]), hls: info.hls, at: Date.now(), playerAt: at };
+    mp4: directUrl(files[0]), hls: info.hls, at: Date.now(), playerAt: at, ...(account ? { account } : {}) };
   if (mode === "dash" && (session.hls || session.mp4)) {
     for (const track of [session.video[0], session.audio[0]]) {
       if (!track.length && !await segmentsFor(session, track)) {
@@ -881,6 +1205,10 @@ async function resolveSession(req, proxyTarget = "") {
   const lazyKey = videoId && "lazy:v1:" + digest(JSON.stringify([videoId, options]));
   if (!sid && lazyKey) sid = kvGet(lazyKey, "");
   let session = sid ? kvGet("play:v1:" + sid) : null;
+  if (session?.account && session.account !== accountScope(kvGet(AUTH_KEY))) {
+    sid = "";
+    session = null;
+  }
   if (!session && !videoId) throw new Error("YouTube 播放会话已过期，请重新打开视频");
   sid ||= host.crypto.randomHex(12);
   const at = Date.now();
@@ -945,7 +1273,8 @@ function parseSidx(base64, track) {
 
 async function segmentsFor(session, track) {
   const { index } = track;
-  const key = ["yt:sidx:v1", session.videoId, track.id, index.start, index.end, track.length].join(":");
+  const key = ["yt:sidx:v1", session.videoId, track.id, index.start, index.end, track.length,
+    ...(session.account ? [session.account] : [])].join(":");
   try {
     let cached = await host.cache.get(key, { encoding: "base64" });
     if (!cached?.found) {
@@ -1385,7 +1714,7 @@ async function vttResponse(session, track, deadline) {
   const translated = track.ai && ai.enabled && ai.configured;
   const source = track.ai ? session.subs.find(entry => entry.id === track.sourceId) || track : track;
   const lang = track.ai && source === track ? language(track.sourceLang) : source.lang;
-  const originalKey = ["yt:vtt:v1", session.videoId, lang, source.kind].join(":");
+  const originalKey = ["yt:vtt:v1", session.videoId, lang, source.kind, ...(session.account ? [session.account] : [])].join(":");
   const key = translated ? originalKey + ":ai:" + digest(JSON.stringify([ai.url, ai.model, ai.target, ai.bilingual])) : originalKey;
   const file = { kind: "cacheFile", key, contentType: VTT_TYPE };
   try {
@@ -1533,34 +1862,89 @@ const serve = {
 const actions = {
   async listFeed(input = {}) {
     const local = subscriptions();
+    let acct = kvGet(AUTH_KEY);
+    let channels = local;
     const requested = input.tab || setting("defaultTab", "updates");
-    const tab = ["updates", "channels", "explore"].includes(requested) ? requested : "updates";
+    const tab = ["home", "updates", "channels", "library", "explore"].includes(requested) ? requested : "updates";
     const filter = String(input.subFilter || "");
-    const selected = local.find(item => item.channelId === filter);
     const category = EXPLORE.find(item => item.value === filter) || EXPLORE[0];
+    const shelf = LIBRARY.find(item => item.value === filter) || LIBRARY[0];
     const result = {
-      tab, items: [], subFilters: tab === "explore" ? EXPLORE.map(({ value, label }) => ({ value, label })) :
-        [ALL_CHANNELS, ...local.map(item => ({ value: item.channelId, label: item.name }))],
-      activeSubFilter: tab === "explore" ? category.value : selected?.channelId || "all",
-      matchedChannels: [], subsCount: local.length, hasMore: false, nextCursor: "", notice: "",
+      tab, items: [], subFilters: [], activeSubFilter: "all",
+      matchedChannels: [], subsCount: local.length, hasMore: false, nextCursor: "", notice: "", loggedIn: Boolean(acct),
     };
+    const keyword = String(input.keyword || "").trim();
+    let channelsNotice = "";
+    if (tab === "channels" && acct && !keyword) {
+      try {
+        const official = await officialChannels(acct, input.forceRefresh);
+        const merged = new Map(local.map(channel => [channel.channelId, channel]));
+        for (const channel of official) {
+          const saved = merged.get(channel.channelId);
+          merged.set(channel.channelId, saved ? {
+            ...saved, name: saved.name === saved.channelId ? channel.name : saved.name, avatar: saved.avatar || channel.avatar,
+            handle: saved.handle || channel.handle, subscribersText: saved.subscribersText || channel.subscribersText,
+          } : channel);
+        }
+        channels = Array.from(merged.values());
+      } catch (error) {
+        if (error instanceof LoginExpired) {
+          expireAuth(acct);
+          acct = null;
+          result.loggedIn = false;
+          channelsNotice = AUTH_EXPIRED;
+        } else channelsNotice = "YouTube 官方订阅频道暂不可用";
+      }
+    }
+    const selected = channels.find(item => item.channelId === filter);
+    if (tab === "explore" || tab === "library") {
+      result.subFilters = (tab === "explore" ? EXPLORE : LIBRARY).map(({ value, label }) => ({ value, label }));
+      result.activeSubFilter = tab === "explore" ? category.value : shelf.value;
+    } else if (tab === "channels" || tab === "updates") {
+      result.subFilters = [ALL_CHANNELS, ...channels.map(item => ({ value: item.channelId, label: item.name }))];
+      if (tab === "channels" || !acct) result.activeSubFilter = selected?.channelId || "all";
+    }
     try {
-      const keyword = String(input.keyword || "").trim();
       let data;
       if (keyword) data = await keywordFeed(keyword, input);
       else if (tab === "explore") {
-        data = await remotePage("browse", { browseId: category.channelId }, input, "", "", { allowPageChannel: false });
+        data = await remotePage("browse", { browseId: category.channelId }, input, "", "",
+          { allowPageChannel: false, fallbackSearch: category.search });
         data.matchedChannels = [];
-      } else if (selected) data = await channelPage(selected.channelId, input);
-      else if (local.length) data = await rssFeed(local, input);
-      else data = { notice: "暂无订阅，可搜索或粘贴频道链接添加" };
+      } else if (tab === "home") {
+        data = acct ? await accountFeed(acct, "FEwhat_to_watch", "", input) :
+          { notice: "导入 YouTube Cookie 后可解锁个性化「推荐首页」无限流" };
+      } else if (tab === "library") {
+        data = acct ? await accountFeed(acct, shelf.browseId, shelf.playlistId, input) :
+          { notice: "导入 YouTube Cookie 后可查看稍后观看、观看历史和赞过的视频" };
+      } else if (selected && (tab === "channels" || !acct)) data = await channelPage(selected.channelId, input);
+      else data = await subscriptionFeed(acct, local, input);
       Object.assign(result, data);
     } catch (error) {
+      if (error instanceof LoginExpired) {
+        expireAuth(acct);
+        result.loggedIn = false;
+      }
       result.notice = error?.message?.startsWith("YouTube") || error?.message === "找不到该 YouTube 频道" ?
         error.message : "YouTube 列表暂不可用，请稍后重试";
     }
+    if (acct && accountScope(kvGet(AUTH_KEY)) !== accountScope(acct)) {
+      if (result.loggedIn && !keyword && (tab === "updates" || tab === "channels")) {
+        const fallback = await subscriptionFeed(null, local, input);
+        Object.assign(result, { items: [], hasMore: false }, fallback, { nextCursor: "", notice: AUTH_EXPIRED });
+      } else if (result.loggedIn && !keyword && (tab === "home" || tab === "library")) {
+        Object.assign(result, { items: [], hasMore: false, nextCursor: "", notice: AUTH_EXPIRED });
+      }
+      result.loggedIn = false;
+      if (tab === "channels") {
+        channels = local;
+        result.subFilters = [ALL_CHANNELS, ...local.map(item => ({ value: item.channelId, label: item.name }))];
+        result.activeSubFilter = local.some(item => item.channelId === filter) ? filter : "all";
+      }
+    }
+    if (channelsNotice) result.notice = [channelsNotice, result.notice].filter(Boolean).join("。");
     delete result.title;
-    return enrich(result, local);
+    return enrich(result, channels);
   },
 
   async searchVideos(input = {}) {
@@ -1580,8 +1964,13 @@ const actions = {
   async homeVideos(input = {}) {
     if (setting("showHomeSection", true) === false) return { items: [] };
     const local = subscriptions();
-    if (!local.length) return { items: [] };
-    const { items } = enrich(await rssFeed(local, { pageSize: integer(input.limit) || 12 }), local);
+    const acct = kvGet(AUTH_KEY);
+    const feed = { pageSize: integer(input.limit) || 12 };
+    let data = await subscriptionFeed(acct, local, feed);
+    if (acct && data.loggedIn !== false && accountScope(kvGet(AUTH_KEY)) !== accountScope(acct)) {
+      data = await subscriptionFeed(null, local, feed);
+    }
+    const { items } = enrich({ ...data, items: data.items || [] }, local);
     return { items };
   },
 
@@ -1680,14 +2069,90 @@ const actions = {
     return { items: subscriptions() };
   },
 
-  toggleSubscription(input = {}) {
-    const current = subscriptions();
+  async toggleSubscription(input = {}) {
     const channel = channelCard(input);
+    let current = subscriptions();
     if (!channel.channelId) return { subscribed: false, count: current.length, items: current, notice: "YouTube 频道标识无效" };
-    const subscribed = !current.some(item => item.channelId === channel.channelId);
+    const acct = kvGet(AUTH_KEY);
+    let official = [];
+    if (acct && !current.some(item => item.channelId === channel.channelId)) {
+      try {
+        official = await officialChannels(acct, false);
+      } catch (error) {
+        if (error instanceof LoginExpired) expireAuth(acct);
+      }
+      current = subscriptions();
+    }
+    const currentAccount = acct && accountScope(kvGet(AUTH_KEY)) === accountScope(acct);
+    const subscribed = !current.some(item => item.channelId === channel.channelId) &&
+      !(currentAccount && official.some(item => item.channelId === channel.channelId));
     const items = subscribed ? [...current, channel] : current.filter(item => item.channelId !== channel.channelId);
     kvSet("subs:v1", items);
-    return { subscribed, count: items.length, items };
+    if (!acct) return { subscribed, count: items.length, items };
+    let synced = false;
+    if (currentAccount) {
+      const operation = subscribed ? "subscribe" : "unsubscribe";
+      const result = await accountMutation("subscription/" + operation, { channelIds: [channel.channelId] }, acct);
+      synced = result.ok;
+      if (accountScope(kvGet(AUTH_KEY)) === accountScope(acct)) invalidateOfficialSubscriptions();
+    }
+    const updated = subscriptions();
+    return { subscribed, count: updated.length, items: updated, synced };
+  },
+
+  authStatus() {
+    return publicAuth(kvGet(AUTH_KEY));
+  },
+
+  async importCookie(input = {}) {
+    let cookie;
+    try {
+      cookie = parseYouTubeCookieInput(input.text);
+    } catch (error) {
+      return { ok: false, notice: error.message };
+    }
+    const attempt = host.crypto.randomHex(12);
+    kvSet(AUTH_IMPORT, attempt, 120);
+    const acct = { cookie };
+    let profile;
+    try {
+      profile = accountProfile(await inner("account/account_menu", {}, WEB, acct));
+    } catch { /* The subscription timeline can verify a login without a readable account menu. */ }
+    if (!profile?.name) {
+      try {
+        const raw = await inner("browse", { browseId: "FEsubscriptions" }, WEB, acct);
+        if (!extract(raw, "", "", false, { allowPageChannel: false }).items.length) throw new LoginExpired();
+      } catch {
+        return { ok: false, notice: "无法验证 YouTube 登录，请确认网页已登录并重新导入 Cookie" };
+      }
+    }
+    if (kvGet(AUTH_IMPORT) !== attempt) return { ok: false, notice: "本次导入已取消，请重新导入 Cookie" };
+    const verified = { cookie, name: profile?.name || "YouTube 账号", handle: profile?.handle || "",
+      avatar: profile?.avatar || "", updatedAt: Date.now() };
+    kvSet(AUTH_KEY, verified);
+    host.kv.delete(AUTH_IMPORT);
+    invalidateOfficialSubscriptions();
+    return { ok: true, auth: publicAuth(verified) };
+  },
+
+  logout() {
+    host.kv.delete(AUTH_IMPORT);
+    clearAuth();
+    return publicAuth(null);
+  },
+
+  async removeFromWatchLater(input = {}) {
+    const acct = kvGet(AUTH_KEY);
+    if (!acct) return { ok: false, notice: "请先导入 YouTube Cookie 后再移除稍后观看的视频" };
+    const videoId = id(input.videoId, VIDEO_ID);
+    if (!videoId) return { ok: false, notice: "YouTube 视频标识无效" };
+    const result = await accountMutation("browse/edit_playlist", {
+      playlistId: "WL", actions: [{ removedVideoId: videoId, action: "ACTION_REMOVE_VIDEO_BY_VIDEO_ID" }],
+    }, acct);
+    if (result.ok && accountScope(kvGet(AUTH_KEY)) === accountScope(acct)) {
+      kvSet(WATCH_LATER_REVISION, host.crypto.randomHex(12));
+    }
+    return result;
   },
 
   async importSubscriptions(input = {}) {

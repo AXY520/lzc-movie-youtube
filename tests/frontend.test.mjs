@@ -188,6 +188,11 @@ const categories = [
   { value: "news", label: "新闻" },
   { value: "live", label: "直播" },
 ];
+const libraryFilters = [
+  { value: "watchlater", label: "稍后观看" },
+  { value: "history", label: "观看历史" },
+  { value: "liked", label: "赞过的视频" },
+];
 const subscribedChannels = Array.from({ length: 4 }, (_, index) => ({
   ...channel, channelId: channel.channelId + index, name: "频道 " + index,
 }));
@@ -197,14 +202,17 @@ const channelFilters = [
 ];
 const feed = (fields = {}) => ({
   items: [video(1)], matchedChannels: [], subFilters: [], subsCount: 0,
-  hasMore: false, nextCursor: "", notice: "", ...fields,
+  hasMore: false, nextCursor: "", notice: "", loggedIn: false, ...fields,
 });
+const signedOut = { loggedIn: false, name: "", handle: "", avatar: "", updatedAt: 0 };
+const signedIn = { loggedIn: true, name: "星球观测员", handle: "@observer", avatar: channel.avatar, updatedAt: 1 };
 
 function host(t, { settings = {}, lang = "zh", actions = {}, proxy = true } = {}) {
   const calls = [];
   const playback = [];
   const dialogs = [];
   const errors = [];
+  const successes = [];
   const proxied = [];
   const prefs = { refreshOnOpen: false, ...settings };
   let translations;
@@ -217,6 +225,7 @@ function host(t, { settings = {}, lang = "zh", actions = {}, proxy = true } = {}
     searchVideos: () => ({ items: [], hasMore: false }),
     homeVideos: () => ({ items: [] }),
     listSubscriptions: () => ({ items: [] }),
+    authStatus: () => signedOut,
     toggleSubscription: () => ({ subscribed: true, count: 1, items: [channel] }),
     reportProgress: () => ({ ok: true }),
   };
@@ -250,7 +259,7 @@ function host(t, { settings = {}, lang = "zh", actions = {}, proxy = true } = {}
       t(key, params) {
         return String(translations[lang]?.[key] ?? key).replace(/\{\{(\w+)\}\}/g, (_, name) => params?.[name] ?? "");
       },
-      toast: { error: (error) => errors.push(error) },
+      toast: { error: (error) => errors.push(error), success: (notice) => successes.push(notice) },
       openDialog(options) {
         const entry = {
           ...options,
@@ -268,7 +277,7 @@ function host(t, { settings = {}, lang = "zh", actions = {}, proxy = true } = {}
   });
   t.after(() => result.dispose());
   return {
-    result, playback, dialogs, errors, prefs, translations, proxied,
+    result, playback, dialogs, errors, successes, prefs, translations, proxied,
     get settingsReads() { return settingsReads; },
     requests(action) { return calls.filter((call) => call.action === action).map((call) => call.payload); },
   };
@@ -313,7 +322,7 @@ test("zero-build ESM, native placement and symmetrical bilingual manifest transl
   assert.equal(result.page.icon, "tv");
   assert.equal(Object.hasOwn(result.page, "placement"), false);
   assert.equal(result.page.label, "YouTube Subscriptions");
-  assert.deepEqual(result.page.toolbarActions.value.map(({ label }) => label), ["Import subscriptions"]);
+  assert.deepEqual(result.page.toolbarActions.value.map(({ label }) => label), ["Sign in", "Import subscriptions"]);
   assert.deepEqual(Object.keys(translations.zh).sort(), Object.keys(translations.en).sort());
   const settingKeys = [
     "defaultTab", "preferredQuality", "preferredCodec", "subtitleMode", "enableAiSubtitle", "aiApiBase",
@@ -326,6 +335,10 @@ test("zero-build ESM, native placement and symmetrical bilingual manifest transl
       assert.ok(bundle[`settings.${key}.label`]);
       assert.ok(bundle[`settings.${key}.description`]);
     }
+    for (const tab of ["home", "updates", "channels", "library", "explore"]) {
+      assert.equal(bundle[`settings.defaultTab.options.${tab}`], bundle[tab]);
+    }
+    assert.equal(Object.keys(bundle).some((key) => key.startsWith("settings.youtubeCookie.")), false);
   }
 });
 
@@ -333,7 +346,7 @@ test("channel pills switch feed tabs and the mobile subfilter folds only when th
   const dom = useDom(t);
   const extension = host(t, { actions: {
     listFeed: ({ tab, subFilter }) => feed({
-      subFilters: tab === "explore" ? categories : tab === "channels" ? channelFilters : [],
+      subFilters: tab === "explore" ? categories : tab === "channels" ? channelFilters : tab === "library" ? libraryFilters : [],
       activeSubFilter: subFilter || (tab === "channels" ? "all" : tab === "explore" ? "music" : ""),
       subsCount: subscribedChannels.length,
     }),
@@ -341,8 +354,12 @@ test("channel pills switch feed tabs and the mobile subfilter folds only when th
   const page = mountPage(t, extension, dom, true);
   await page.mounted;
   const mainPills = byClass(page.render(), "yly-filter-left");
-  assert.deepEqual(nodes(mainPills).filter((node) => node.type === "button").map(text), ["订阅更新", "订阅频道", "探索发现"]);
+  assert.deepEqual(nodes(mainPills).filter((node) => node.type === "button").map(text),
+    ["推荐首页", "订阅更新", "订阅频道", "我的片单", "探索发现"]);
   assert.equal(button(mainPills, "订阅更新").props["aria-pressed"], true);
+  await button(page.render(), "推荐首页").props.onClick();
+  assert.equal(button(page.render(), "推荐首页").props["aria-pressed"], true);
+  assert.equal(byClass(page.render(), "yly-subfilter-row"), undefined);
   await button(page.render(), "订阅频道").props.onClick();
   const select = component(byClass(page.render(), "yly-subfilter-row"), "Select");
   assert.equal(select.props.modelValue, "all");
@@ -351,6 +368,15 @@ test("channel pills switch feed tabs and the mobile subfilter folds only when th
   await select.props["onUpdate:modelValue"](subscribedChannels[3].channelId);
   assert.equal(dom.scroller.scrollTop, 0);
   assert.equal(extension.requests("listFeed").at(-1).subFilter, subscribedChannels[3].channelId);
+  await button(page.render(), "我的片单").props.onClick();
+  const library = () => byClass(page.render(), "yly-subfilter-row");
+  assert.deepEqual(nodes(library()).filter((node) => node.type === "button").map(text), libraryFilters.map(({ label }) => label));
+  assert.equal(button(library(), "稍后观看").props["aria-pressed"], true);
+  for (const { value, label } of [libraryFilters[1], libraryFilters[2], libraryFilters[0]]) {
+    await button(library(), label).props.onClick();
+    assert.equal(button(library(), label).props["aria-pressed"], true);
+    assert.equal(extension.requests("listFeed").at(-1).subFilter, value);
+  }
   await button(page.render(), "探索发现").props.onClick();
   const filters = byClass(page.render(), "yly-subfilter-row");
   assert.deepEqual(nodes(filters).filter((node) => node.type === "button").map(text), ["音乐", "游戏", "新闻", "直播"]);
@@ -359,8 +385,9 @@ test("channel pills switch feed tabs and the mobile subfilter folds only when th
   assert.equal(extension.requests("listFeed").at(-1).subFilter, "live");
   await button(page.render(), "订阅更新").props.onClick();
   assert.equal(byClass(page.render(), "yly-subfilter-row"), undefined);
-  assert.deepEqual(extension.requests("listFeed").map(({ tab }) => tab), ["updates", "channels", "channels", "explore", "explore", "updates"]);
-  assert.equal(extension.result.page.toolbarActions.value[0].label, "订阅管理 (4)");
+  assert.deepEqual(extension.requests("listFeed").map(({ tab }) => tab),
+    ["updates", "home", "channels", "channels", "library", "library", "library", "library", "explore", "explore", "updates"]);
+  assert.equal(extension.result.page.toolbarActions.value[1].label, "订阅管理 (4)");
 });
 
 test("search debounces 280 ms, handles composition and Enter, and switches a matched channel subscription", async (t) => {
@@ -480,17 +507,296 @@ test("refresh keeps its label and fixed width while busy, and the page adds no s
   assert.equal(pageNodes.some(({ type }) => ["Select", "Textarea", "FormItem"].includes(type?.name)), false);
 });
 
-test("the empty state opens the subscription dialog and can switch to Explore", async (t) => {
-  const extension = host(t, { actions: { listFeed: () => feed({ items: [] }) } });
+test("the signed-out Updates empty state opens account and subscription import, while local updates stay browsable", async (t) => {
+  let imported = false;
+  const extension = host(t, { actions: {
+    listFeed: ({ tab }) => feed({ items: imported && tab === "updates" ? [video(1)] : [], subsCount: Number(imported) }),
+  } });
   const page = mountPage(t, extension, useDom(t));
   await page.mounted;
   assert.equal(component(page.render(), "EmptyState").props.title, "还没有订阅频道");
   const empty = byClass(page.render(), "yly-feed-empty");
+  assert.equal(dialogButton(empty, "登录 YouTube 账号").props.variant, "primary");
+  dialogButton(empty, "登录 YouTube 账号").props.onClick();
+  assert.equal(extension.dialogs[0].component.name, "AccountDialog");
+  await mountDialog(t, extension.dialogs[0]);
+  extension.dialogs[0].close();
   dialogButton(empty, "导入订阅").props.onClick();
-  assert.equal(extension.dialogs[0].title, "订阅管理与批量导入");
-  await dialogButton(empty, "探索发现").props.onClick();
-  assert.equal(extension.requests("listFeed").at(-1).tab, "explore");
+  assert.equal(extension.dialogs[1].title, "订阅管理与批量导入");
+  imported = true;
+  await byClass(page.render(), "yly-pill-action").props.onClick();
   assert.equal(byClass(page.render(), "yly-feed-empty"), undefined);
+  assert.equal(cardNodes(page.render()).length, 1);
+  assert.equal(extension.result.page.toolbarActions.value[1].label, "订阅管理 (1)");
+});
+
+test("signed-out Recommended and My Library offer account import and a way to Explore", async (t) => {
+  const extension = host(t, { settings: { defaultTab: "home" }, actions: {
+    listFeed: () => feed({ items: [], subsCount: 3 }),
+  } });
+  const page = mountPage(t, extension, useDom(t));
+  await page.mounted;
+  assert.equal(extension.requests("listFeed")[0].tab, "home");
+  for (const [tab, hint] of [
+    ["推荐首页", "登录后即可在这里查看 YouTube 为你推荐的视频。"],
+    ["我的片单", "登录后即可查看稍后观看、观看历史和赞过的视频。"],
+  ]) {
+    await button(page.render(), tab).props.onClick();
+    const empty = byClass(page.render(), "yly-feed-empty");
+    assert.equal(component(empty, "EmptyState").props.text, hint);
+    const login = dialogButton(empty, "登录 YouTube 账号");
+    assert.equal(login.props.variant, "primary");
+    login.props.onClick();
+    const entry = extension.dialogs.at(-1);
+    assert.equal(entry.component.name, "AccountDialog");
+    const render = await mountDialog(t, entry);
+    assert.equal(dialogButton(render(), "验证并登录").props.disabled, true);
+    entry.close();
+    await dialogButton(empty, "去探索发现").props.onClick();
+    assert.equal(extension.requests("listFeed").at(-1).tab, "explore");
+    assert.equal(byClass(page.render(), "yly-feed-empty"), undefined);
+  }
+  await button(page.render(), "我的片单").props.onClick();
+  await submit(page, "missing");
+  assert.equal(component(page.render(), "EmptyState").props.title, "没有找到匹配的视频");
+  assert.equal(byClass(page.render(), "yly-feed-empty"), undefined);
+});
+
+test("account dialog imports a cookies.txt file, pasted JSON and cURL, reloads the selected list and signs out", async (t) => {
+  let account = signedOut;
+  let finishImport;
+  const fixtures = [
+    { text: "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tfixture", auth: signedIn },
+    { text: '[{"name":"SID","value":"fixture","domain":".youtube.com"}]', auth: { ...signedIn, avatar: "", name: "", updatedAt: 2 } },
+    { text: "curl 'https://www.youtube.com/' -H 'cookie: SID=fixture'", auth: { ...signedIn, avatar: "", handle: "", name: "YouTube 账号", updatedAt: 3 } },
+  ];
+  const extension = host(t, { settings: { defaultTab: "library" }, actions: {
+    authStatus: () => account,
+    listFeed: () => feed({ loggedIn: account.loggedIn, items: account.loggedIn ? [video(account.updatedAt)] : [] }),
+    importCookie: ({ text }) => new Promise((resolve) => {
+      assert.equal(fixtures.some((fixture) => fixture.text === text), true);
+      finishImport = (auth) => {
+        account = auth;
+        resolve({ ok: true, auth, ...(auth.updatedAt === 1 && { notice: "YouTube 登录成功" }) });
+      };
+    }),
+    logout() { account = signedOut; return account; },
+  } });
+  const page = mountPage(t, extension, useDom(t));
+  await page.mounted;
+  assert.deepEqual(extension.requests("authStatus"), [undefined]);
+  assert.deepEqual([extension.requests("listFeed")[0].tab, extension.requests("listFeed")[0].subFilter], ["library", "watchlater"]);
+  await button(page.render(), "观看历史").props.onClick();
+  const actions = () => extension.result.page.toolbarActions.value;
+  assert.deepEqual(actions().map(({ label, dot }) => [label, dot]), [["登录账号", undefined], ["导入订阅", undefined]]);
+  for (const [index, fixture] of fixtures.entries()) {
+    actions()[0].onClick();
+    actions()[0].onClick();
+    assert.equal(extension.dialogs.length, index + 1);
+    const entry = extension.dialogs.at(-1);
+    const render = await mountDialog(t, entry);
+    if (index > 0) {
+      const identity = byClass(render(), "yly-account-profile");
+      const avatar = byClass(identity, "yly-channel-avatar");
+      if (index === 1) {
+        assert.match(text(identity), /星球观测员.*@observer/);
+        assert.equal(avatar.props.src, "/api/plugins/lzc-movie-youtube/serve/img?url=" + encodeURIComponent(signedIn.avatar));
+      } else {
+        assert.equal(text(avatar), "o");
+      }
+      assert.match(text(render()), /已按当前微服用户独立保存/);
+      dialogButton(render(), "更新 Cookie").props.onClick();
+    }
+    assert.match(text(render()), /Get cookies\.txt LOCALLY.*Cookie-Editor.*复制为 cURL.*无痕窗口/);
+    const paste = () => component(render(), "Textarea").props;
+    assert.equal(paste().modelValue, "");
+    assert.equal(paste().spellcheck, false);
+    if (index === 0) {
+      const file = nodes(render()).find(({ type }) => type === "input");
+      assert.equal(file.props.accept, ".txt,.json,.curl,.sh,*/*");
+      let opened = false;
+      file.props.ref.value = { click() { opened = true; } };
+      dialogButton(render(), "选择 Cookie 文件").props.onClick();
+      assert.equal(opened, true);
+      const target = { value: "cookies.txt", files: [{ text: async () => fixture.text }] };
+      await file.props.onChange({ target });
+      assert.equal(target.value, "");
+      assert.equal(paste().modelValue, fixture.text);
+    } else {
+      paste()["onUpdate:modelValue"](fixture.text);
+    }
+    const verify = () => dialogButton(render(), "验证并登录").props;
+    assert.equal(verify().disabled, false);
+    const request = verify().onClick();
+    assert.equal(verify().loading, true);
+    assert.equal(verify().disabled, true);
+    await verify().onClick();
+    assert.deepEqual(extension.requests("importCookie"), fixtures.slice(0, index + 1).map(({ text }) => ({ text })));
+    finishImport(fixture.auth);
+    await request;
+    await waitForRender();
+    assert.equal(entry.closed, true);
+    assert.equal(actions()[0].label, fixture.auth.name || fixture.auth.handle || "YouTube 账号");
+    assert.equal(actions()[0].dot, "success");
+    assert.equal(actions()[1].label, "订阅管理 (0)");
+    assert.deepEqual(extension.requests("listFeed").at(-1), {
+      tab: "library", subFilter: "history", keyword: "", page: 1, pageSize: 24, cursor: "", forceRefresh: true,
+    });
+    assert.equal(cardNodes(page.render())[0].props.item.videoId, video(fixture.auth.updatedAt).videoId);
+  }
+  assert.deepEqual(extension.successes, Array(3).fill("YouTube 登录成功"));
+  actions()[0].onClick();
+  const entry = extension.dialogs.at(-1);
+  const render = await mountDialog(t, entry);
+  await dialogButton(render(), "退出登录").props.onClick();
+  await waitForRender();
+  assert.deepEqual(extension.requests("logout"), [undefined]);
+  assert.equal(entry.closed, true);
+  assert.deepEqual(actions().map(({ label, dot }) => [label, dot]), [["登录账号", undefined], ["导入订阅", undefined]]);
+  assert.equal(extension.requests("listFeed").length, 6);
+  assert.equal(extension.requests("listFeed").at(-1).subFilter, "history");
+  assert.equal(extension.requests("listFeed").at(-1).forceRefresh, true);
+  assert.equal(cardNodes(page.render()).length, 0);
+  assert.equal(dialogButton(page.render(), "登录 YouTube 账号").props.disabled, undefined);
+});
+
+test("incomplete cookies keep the English dialog open and an expired feed clears the account badge", async (t) => {
+  const expired = "YouTube 登录已失效，请重新导入 Cookie";
+  const incomplete = "未检测到完整登录凭证，请使用扩展导出 cookies.txt / JSON 或右键网络请求「复制为 cURL」粘贴";
+  const extension = host(t, { lang: "en", settings: { defaultTab: "home" }, actions: {
+    authStatus: () => ({ ...signedIn, name: "YouTube 账号", handle: "" }),
+    listFeed: ({ forceRefresh }) => forceRefresh
+      ? feed({ items: [], loggedIn: false, notice: expired + "。2 个频道的 RSS 暂不可用" }) : feed({ loggedIn: true }),
+    importCookie: () => ({ ok: false, notice: incomplete }),
+  } });
+  const page = mountPage(t, extension, useDom(t));
+  await page.mounted;
+  assert.equal(extension.result.page.toolbarActions.value[0].dot, "success");
+  assert.equal(extension.result.page.toolbarActions.value[0].label, "YouTube Account");
+  await byClass(page.render(), "yly-pill-action").props.onClick();
+  assert.equal(extension.result.page.toolbarActions.value[0].label, "Sign in");
+  assert.match(text(page.render()), /Your YouTube session has expired.*RSS is unavailable for 2 channels/);
+  dialogButton(page.render(), "Sign in to YouTube").props.onClick();
+  const entry = extension.dialogs.at(-1);
+  const render = await mountDialog(t, entry);
+  component(render(), "Textarea").props["onUpdate:modelValue"]("SID=fixture");
+  await dialogButton(render(), "Verify and Sign In").props.onClick();
+  assert.match(text(render()), /The sign-in cookies are incomplete/);
+  assert.equal(entry.closed, false);
+  assert.equal(component(render(), "Textarea").props.modelValue, "SID=fixture");
+  assert.equal(extension.requests("listFeed").length, 2);
+});
+
+test("a late account check and feed started before logout cannot restore the signed-in view", async (t) => {
+  let finishStatus;
+  let finishFeed;
+  let account = signedIn;
+  let statusReads = 0;
+  const extension = host(t, { settings: { defaultTab: "home" }, actions: {
+    authStatus: () => ++statusReads === 1 ? account : new Promise((resolve) => { finishStatus = resolve; }),
+    listFeed: ({ tab, forceRefresh }) => tab === "library" && !forceRefresh
+      ? new Promise((resolve) => { finishFeed = resolve; })
+      : feed({ loggedIn: account.loggedIn, items: account.loggedIn ? [video(3)] : [] }),
+    logout() { account = signedOut; return account; },
+  } });
+  const page = mountPage(t, extension, useDom(t));
+  await page.mounted;
+  page.deactivated[0]();
+  await page.activated[0]();
+  const obsolete = button(page.render(), "我的片单").props.onClick();
+  const actions = () => extension.result.page.toolbarActions.value;
+  actions()[0].onClick();
+  const render = await mountDialog(t, extension.dialogs.at(-1));
+  await dialogButton(render(), "退出登录").props.onClick();
+  await waitForRender();
+  finishStatus(signedIn);
+  finishFeed(feed({ loggedIn: true, items: [video(8)] }));
+  await obsolete;
+  await waitForRender();
+  assert.equal(actions()[0].label, "登录账号");
+  assert.equal(cardNodes(page.render()).length, 0);
+  assert.equal(extension.requests("listFeed").at(-1).forceRefresh, true);
+});
+
+test("Watch Later removes from the card and details, refreshes on success and keeps the item on failure", async (t) => {
+  const saved = [video(2), video(3)];
+  let finishRemoval;
+  const extension = host(t, { lang: "en", settings: { defaultTab: "library" }, actions: {
+    authStatus: () => signedIn,
+    listFeed: ({ subFilter }) => feed({ items: subFilter === "watchlater" ? saved : [video(1)], loggedIn: true }),
+    inspectVideo: () => ({ ...video(3), ok: true }),
+    removeFromWatchLater: ({ videoId }) => new Promise((resolve) => {
+      finishRemoval = (ok) => {
+        if (ok) saved.splice(saved.findIndex((item) => item.videoId === videoId), 1);
+        resolve(ok ? { ok } : { ok, notice: "YouTube 账号操作失败，请稍后重试" });
+      };
+    }),
+  } });
+  const page = mountPage(t, extension, useDom(t));
+  await page.mounted;
+  const cards = () => cardNodes(page.render());
+  const findRemove = (tree) => nodes(tree).find((node) => node.props["aria-label"] === "Remove from Watch Later");
+  for (const filter of ["Watch History", "Liked Videos"]) {
+    await button(page.render(), filter).props.onClick();
+    assert.equal(findRemove(cardRender(cards()[0])()), undefined);
+  }
+  await button(page.render(), "Watch Later").props.onClick();
+  const first = cardRender(cards()[0]);
+  const remove = findRemove(first());
+  assert.ok(remove);
+  let stopped = false;
+  const pending = remove.props.onClick({ stopPropagation() { stopped = true; } });
+  assert.equal(stopped, true);
+  assert.equal(findRemove(first()).props.disabled, true);
+  await remove.props.onClick(clickEvent());
+  assert.deepEqual(extension.requests("removeFromWatchLater"), [{ videoId: video(2).videoId }]);
+  finishRemoval(true);
+  await pending;
+  assert.deepEqual(cards().map(({ props }) => props.item.videoId), [video(3).videoId]);
+  assert.equal(extension.requests("listFeed").at(-1).forceRefresh, true);
+  assert.deepEqual(extension.successes, ["Removed from Watch Later"]);
+
+  button(cardRender(cards()[0])(), "···").props.onClick(clickEvent());
+  const entry = extension.dialogs.at(-1);
+  const render = await mountDialog(t, entry);
+  const fromDetail = () => dialogButton(render(), "Remove from Watch Later").props.onClick();
+  const failed = fromDetail();
+  finishRemoval(false);
+  await failed;
+  assert.equal(entry.closed, false);
+  assert.deepEqual(extension.errors, ["Could not remove the video from Watch Later. Try again."]);
+  assert.equal(cards().length, 1);
+  const retried = fromDetail();
+  finishRemoval(true);
+  await retried;
+  assert.equal(entry.closed, true);
+  assert.equal(cards().length, 0);
+  assert.equal(extension.requests("listFeed").at(-1).subFilter, "watchlater");
+  assert.deepEqual(extension.requests("removeFromWatchLater").slice(1), Array(2).fill({ videoId: video(3).videoId }));
+});
+
+test("all Explore categories pass continuation cursors through infinite scroll", async (t) => {
+  const dom = useDom(t);
+  const extension = host(t, { settings: { defaultTab: "explore" }, actions: {
+    listFeed: ({ page, subFilter }) => {
+      const activeSubFilter = subFilter || "music";
+      return feed({
+        subFilters: categories, activeSubFilter, items: [video(page)],
+        hasMore: page === 1, nextCursor: page === 1 ? activeSubFilter + "-next" : "",
+      });
+    },
+  } });
+  const page = mountPage(t, extension, dom);
+  await page.mounted;
+  for (const { value, label } of categories) {
+    await button(page.render(), label).props.onClick();
+    page.render();
+    dom.observers.at(-1).callback([{ isIntersecting: true }]);
+    await waitForRender();
+    const { tab, subFilter, page: number, cursor } = extension.requests("listFeed").at(-1);
+    assert.deepEqual([tab, subFilter, number, cursor], ["explore", value, 2, value + "-next"]);
+    assert.equal(cardNodes(page.render()).length, 2);
+  }
 });
 
 test("the subscription manager imports pasted Takeout CSV and local OPML, reloads, unsubscribes and opens channel uploads", async (t) => {
@@ -516,8 +822,8 @@ test("the subscription manager imports pasted Takeout CSV and local OPML, reload
   const page = mountPage(t, extension, useDom(t));
   await page.mounted;
   const actions = extension.result.page.toolbarActions;
-  actions.value[0].onClick();
-  actions.value[0].onClick();
+  actions.value[1].onClick();
+  actions.value[1].onClick();
   assert.equal(extension.dialogs.length, 1);
   const entry = extension.dialogs[0];
   assert.equal(entry.component.name, "ImportSubsDialog");
@@ -529,7 +835,7 @@ test("the subscription manager imports pasted Takeout CSV and local OPML, reload
   await waitForRender();
   assert.deepEqual(extension.requests("importSubscriptions"), [{ text: csv }]);
   assert.match(text(render()), /新增 1 · 已存在 0 · 失败 0/);
-  assert.equal(actions.value[0].label, "订阅管理 (1)");
+  assert.equal(actions.value[1].label, "订阅管理 (1)");
   assert.equal(extension.requests("listFeed").length, 2);
 
   const input = nodes(render()).find(({ type }) => type === "input");

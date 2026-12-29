@@ -1,21 +1,44 @@
 # YouTube 订阅
 
-懒猫影视 v2 插件，版本 **1.0.0**，需要懒猫影视 **1.0.8** 或更新版本。微服需能访问 YouTube 和 Google 视频 CDN。插件通过访客接口读取公开内容，播放可用性取决于片源、地区和微服网络。
+懒猫影视 v2 插件，版本 **1.0.3**，需要懒猫影视 **1.0.8** 或更新版本。微服需能访问 YouTube 和 Google 视频 CDN。访客可以探索和搜索公开内容，也可以导入自己的 YouTube 网站 Cookie，启用个性化推荐、官方订阅和片单。播放可用性取决于片源、地区和微服网络。
 
 ## 安装
 
 将项目中的四个运行文件放在 ZIP 根目录，然后在懒猫影视的「插件管理 → 安装插件」中上传。
 
 ```sh
-zip /tmp/lzc-movie-youtube-v1.0.0.zip plugin.json backend.js frontend.mjs style.css
+zip /tmp/lzc-movie-youtube-v1.0.3.zip plugin.json backend.js frontend.mjs style.css
 ```
 
-## 订阅、搜索与播放
+## 浏览频道
 
-- **订阅更新**按发布时间展示本地订阅频道的 RSS 视频。**订阅频道**支持从「全部订阅」切换到单频道投稿并继续翻页。点击刷新会重新获取 RSS，每个频道的成功结果默认缓存 5 分钟。
-- **探索发现**提供音乐、游戏、新闻和直播分类。搜索框可用关键词、`@handle`、`UC…`、频道主页，以及 `watch`、`youtu.be`、`shorts`、`live` 或 `playlist` 链接。视频链接里的 `list=PL…` 用于加载播放列表和选集。
-- 在订阅管理中粘贴 Google Takeout 的 `subscriptions.csv`、YouTube OPML 或逐行排列的频道 ID、链接、`@handle`。三种输入可以混用。导入按频道 ID 去重，订阅和断点续播数据按懒猫影视用户保存。
-- 支持在详情选择清晰度、编码、音轨和字幕。4K 需要片源提供 AV1 以及播放器支持该编码。原生 HLS 用于仅提供 HLS 的片源，渐进 MP4 用于单文件回退。播放完成度达到 95% 时清除续播位置。
+| 频道 | 功能 |
+| --- | --- |
+| 推荐首页 | 登录后浏览 YouTube 个性化推荐，支持连续下拉翻页 |
+| 订阅更新 | 登录后优先显示官方订阅时间线。访客和官方时间线请求失败时使用本地 RSS |
+| 订阅频道 | 合并官方和本地订阅，可查看全部订阅或单频道投稿并继续翻页 |
+| 我的片单 | 登录后可查看稍后观看、观看历史和赞过的视频，并从稍后观看移除视频 |
+| 探索发现 | 提供音乐、游戏、新闻和直播。专题内容刷完后接续该分类的搜索结果，并按视频去重 |
+
+订阅更新仍是默认页面。官方订阅频道列表缓存 10 分钟，本地 RSS 的成功结果按频道缓存 5 分钟。手动刷新可重新拉取数据。开启影视首页的 YouTube 更新栏目后，栏目也优先使用官方订阅时间线。
+
+## 登录 YouTube
+
+先在浏览器登录 YouTube，打开插件内的「YouTube 账号」，粘贴以下任一种格式的 Cookie 后导入。
+
+- 从 Cookie 扩展导出的 Netscape `cookies.txt` 文件内容或 Cookie-Editor JSON。
+- 在浏览器开发者工具的 Network 面板右键一条 `youtube.com` 请求，选择「复制为 cURL」，粘贴整段命令。也可粘贴包含 `Cookie:` 的完整请求头。
+- 原始 Cookie 字符串，例如 `键=值; 键=值`。
+
+导入需要包含 HttpOnly 登录凭证。Cookie 仅保存在当前微服用户的隔离存储中。退出登录会删除凭证并清除官方订阅缓存。网页登录失效后可重新导入。
+
+插件内的订阅和取消订阅会保存到本地，并尝试同步到 YouTube。批量导入可粘贴 Google Takeout 的 `subscriptions.csv`、YouTube OPML 或逐行排列的频道 ID、链接、`@handle`，也可混用这些格式。导入按频道 ID 去重。
+
+## 搜索与播放
+
+搜索框支持关键词、`@handle`、`UC…`、频道主页，以及 `watch`、`youtu.be`、`shorts`、`live` 或 `playlist` 链接。含 `list=PL…` 的视频链接可加载播放列表和选集。
+
+可在视频详情选择清晰度、编码、音轨和字幕。4K 需要片源提供 AV1 以及播放器支持该编码。原生 HLS 用于仅提供 HLS 的片源，渐进 MP4 用于单文件回退。播放优先尝试匿名客户端，遇到年龄限制或缺少可用流时可用已导入的账号凭证重试。续播进度按懒猫影视用户保存，播放完成度达到 95% 时清除。
 
 ## AI 双语字幕
 
@@ -41,7 +64,7 @@ zip /tmp/lzc-movie-youtube-v1.0.0.zip plugin.json backend.js frontend.mjs style.
 node --check backend.js && node tests/backend.test.mjs
 ```
 
-测试用独立 Node VM 模拟每次 QuickJS 调用及宿主缓存。默认还会访问 YouTube，覆盖探索、搜索、MKBHD 频道翻页和 RSS，以及 Google CDN 的真实 `sidx` 到 WebVTT 字幕链路。线上播放样本 `jNQXAC9IVRw` 仅请求流信息、索引和字幕。离线运行可用：
+测试用独立 Node VM 模拟每次 QuickJS 调用、用户隔离存储和宿主缓存，并使用模拟凭证覆盖登录、订阅和片单操作。默认还会访问 YouTube，验证游戏专题有真实视频并能接续搜索翻页，同时覆盖音乐、MKBHD 频道翻页和 RSS、直播 HLS，以及 Google CDN 的真实 `sidx` 到 WebVTT 字幕链路。线上点播样本 `jNQXAC9IVRw` 仅请求流信息、索引和字幕。离线运行可用：
 
 ```sh
 YOUTUBE_SKIP_LIVE=1 node tests/backend.test.mjs

@@ -1,0 +1,116 @@
+{
+  "apiVersion": "2.0",
+  "id": "lzc-movie-youtube",
+  "name": "YouTube 订阅",
+  "version": "1.0.0",
+  "minAppVersion": "1.0.8",
+  "author": "AXY520",
+  "description": "订阅与浏览 YouTube 频道更新、探索热门与播放列表，支持链接直达、CSV/OPML 批量导入、4K 高画质原生播放、多音轨与可选 AI 双语字幕",
+  "repository": "https://github.com/AXY520/lzc-movie-youtube",
+  "runtime": {
+    "backend": "backend.js",
+    "frontend": { "entry": "frontend.mjs", "style": "style.css" }
+  },
+  "permissions": ["network:private", "storage"],
+  "contributes": {
+    "serve": [
+      { "route": "master", "auth": "signed" },
+      { "route": "media", "auth": "signed" },
+      { "route": "seg", "auth": "signed" },
+      { "route": "sub", "auth": "signed" },
+      { "route": "vtt", "auth": "signed" },
+      { "route": "stream", "auth": "signed" }
+    ]
+  },
+  "uninstall": {
+    "dataDescription": {
+      "zh": "本地订阅的 YouTube 频道列表与播放续播进度",
+      "en": "Subscribed YouTube channels and playback resume progress"
+    }
+  },
+  "settings": [
+    {
+      "key": "defaultTab",
+      "label": "默认页面",
+      "type": "select",
+      "default": "updates",
+      "frontendReadable": true,
+      "options": [
+        { "value": "updates", "label": "订阅更新" },
+        { "value": "channels", "label": "订阅频道" },
+        { "value": "explore", "label": "探索发现" }
+      ]
+    },
+    {
+      "key": "preferredQuality",
+      "label": "首选清晰度",
+      "type": "select",
+      "default": "2160",
+      "frontendReadable": true,
+      "options": [
+        { "value": "2160", "label": "4K 2160P" },
+        { "value": "1440", "label": "2K 1440P" },
+        { "value": "1080", "label": "1080P 全高清" },
+        { "value": "720", "label": "720P 高清" },
+        { "value": "480", "label": "480P 标清" }
+      ]
+    },
+    {
+      "key": "preferredCodec",
+      "label": "首选视频编码",
+      "type": "select",
+      "default": "avc",
+      "frontendReadable": true,
+      "options": [
+        { "value": "avc", "label": "H.264 / AVC 兼容性最佳，2K/4K 自动选 AV1" },
+        { "value": "av1", "label": "AV1 优先" }
+      ]
+    },
+    {
+      "key": "subtitleMode",
+      "label": "字幕偏好",
+      "type": "select",
+      "default": "auto",
+      "frontendReadable": true,
+      "options": [
+        { "value": "auto", "label": "优先中文，其次英文/原文字幕" },
+        { "value": "original", "label": "优先原文字幕" },
+        { "value": "off", "label": "默认不挂载字幕" }
+      ]
+    },
+    { "key": "enableAiSubtitle", "label": "开启 AI 双语字幕翻译", "type": "boolean", "default": false, "frontendReadable": true },
+    {
+      "key": "aiApiBase",
+      "label": "OpenAI 兼容接口地址",
+      "type": "string",
+      "default": "https://api.openai.com/v1",
+      "dependsOn": "enableAiSubtitle",
+      "frontendReadable": true
+    },
+    { "key": "aiApiKey", "label": "AI API Key（本地 Ollama 可留空）", "type": "password", "secret": true, "dependsOn": "enableAiSubtitle" },
+    {
+      "key": "aiModel",
+      "label": "翻译模型名称",
+      "type": "string",
+      "default": "gpt-4o-mini",
+      "dependsOn": "enableAiSubtitle",
+      "frontendReadable": true
+    },
+    {
+      "key": "aiTargetLang",
+      "label": "翻译目标语言",
+      "type": "select",
+      "default": "zh-CN",
+      "dependsOn": "enableAiSubtitle",
+      "frontendReadable": true,
+      "options": [
+        { "value": "zh-CN", "label": "简体中文" },
+        { "value": "zh-TW", "label": "繁體中文" },
+        { "value": "en", "label": "English" }
+      ]
+    },
+    { "key": "aiBilingual", "label": "双语输出（译文 + 原文）", "type": "boolean", "default": true, "dependsOn": "enableAiSubtitle", "frontendReadable": true },
+    { "key": "showHomeSection", "label": "在影视首页展示 YouTube 更新", "type": "boolean", "default": true, "frontendReadable": true },
+    { "key": "refreshOnOpen", "label": "每次打开自动刷新", "type": "boolean", "default": true, "frontendReadable": true }
+  ]
+}

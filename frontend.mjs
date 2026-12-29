@@ -1,0 +1,1510 @@
+import { computed, defineComponent, h, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
+
+const zh = {
+  "manifest.name": "YouTube 订阅",
+  "manifest.description": "浏览 YouTube 订阅更新与频道投稿，导入订阅并播放视频、Shorts 和播放列表，支持断点续播与 AI 双语字幕。",
+  "settings.defaultTab.label": "默认频道",
+  "settings.defaultTab.description": "首次打开 YouTube 订阅时默认选中的频道",
+  "settings.defaultTab.options.updates": "订阅更新",
+  "settings.defaultTab.options.channels": "订阅频道",
+  "settings.defaultTab.options.explore": "探索发现",
+  "settings.preferredQuality.label": "首选清晰度",
+  "settings.preferredQuality.description": "优先使用此清晰度，实际画质取决于视频源",
+  "settings.preferredQuality.options.2160": "4K 2160p",
+  "settings.preferredQuality.options.1440": "2K 1440p",
+  "settings.preferredQuality.options.1080": "1080p 全高清",
+  "settings.preferredQuality.options.720": "720p 高清",
+  "settings.preferredQuality.options.480": "480p 标清",
+  "settings.preferredCodec.label": "首选编码",
+  "settings.preferredCodec.description": "有多个可播放的编码时优先使用所选编码",
+  "settings.preferredCodec.options.avc": "H.264 / AVC（2K 和 4K 自动使用 AV1）",
+  "settings.preferredCodec.options.av1": "优先 AV1",
+  "settings.subtitleMode.label": "默认字幕",
+  "settings.subtitleMode.description": "选择视频播放时默认使用的字幕模式",
+  "settings.subtitleMode.options.auto": "优先中文，其次英语或原文字幕",
+  "settings.subtitleMode.options.original": "优先原文字幕",
+  "settings.subtitleMode.options.off": "默认关闭字幕",
+  "settings.enableAiSubtitle.label": "启用 AI 字幕",
+  "settings.enableAiSubtitle.description": "允许播放时使用 AI 翻译字幕",
+  "settings.aiApiBase.label": "AI API 地址",
+  "settings.aiApiBase.description": "用于翻译字幕的 OpenAI 兼容 API 基础地址",
+  "settings.aiApiKey.label": "AI API 密钥",
+  "settings.aiApiKey.description": "用于调用字幕翻译 API 的密钥",
+  "settings.aiModel.label": "AI 模型",
+  "settings.aiModel.description": "用于翻译字幕的模型名称",
+  "settings.aiTargetLang.label": "字幕目标语言",
+  "settings.aiTargetLang.description": "AI 翻译字幕所使用的目标语言",
+  "settings.aiTargetLang.options.zh-CN": "简体中文",
+  "settings.aiTargetLang.options.zh-TW": "繁體中文",
+  "settings.aiTargetLang.options.en": "English",
+  "settings.aiBilingual.label": "显示双语字幕",
+  "settings.aiBilingual.description": "同时保留原文和 AI 译文",
+  "settings.showHomeSection.label": "在影视首页展示 YouTube 栏目",
+  "settings.showHomeSection.description": "在懒猫影视首页显示「YouTube 更新」",
+  "settings.refreshOnOpen.label": "每次打开自动刷新",
+  "settings.refreshOnOpen.description": "进入或切回 YouTube 订阅时自动刷新当前列表",
+  updates: "订阅更新",
+  channels: "订阅频道",
+  explore: "探索发现",
+  homeUpdates: "YouTube 更新",
+  searchSection: "YouTube 视频",
+  channel: "频道",
+  category: "分类",
+  allSubscriptions: "全部订阅",
+  music: "音乐",
+  gaming: "游戏",
+  news: "新闻",
+  live: "直播",
+  searchPlaceholder: "搜索视频、频道，或粘贴 YouTube 链接或 @handle…",
+  clearSearch: "清空搜索",
+  refresh: "刷新",
+  retry: "重试",
+  loadMore: "加载更多",
+  allLoaded: "已加载全部",
+  loadFailed: "视频加载失败",
+  emptyFeed: "当前频道没有视频",
+  emptySearch: "没有找到匹配的视频",
+  noSubscriptions: "还没有订阅频道",
+  noSubscriptionsHint: "导入已有订阅，或搜索频道并添加订阅。",
+  viewChannel: "查看频道",
+  subscribe: "订阅",
+  subscribed: "已订阅",
+  unsubscribe: "取消订阅",
+  subscriptionFailed: "订阅操作失败",
+  subscriptionsFailed: "订阅列表加载失败",
+  importSubs: "导入订阅",
+  manageSubs: "订阅管理 ({{count}})",
+  importTitle: "订阅管理与批量导入",
+  importPlaceholder: "粘贴 Google Takeout 的 subscriptions.csv、YouTube OPML XML，或每行一个 @handle、频道链接或频道 ID",
+  chooseFile: "选择文件",
+  fileFailed: "无法读取订阅文件",
+  startImport: "开始导入",
+  importFailed: "导入订阅失败",
+  importResult: "新增 {{added}} · 已存在 {{existing}} · 失败 {{failed}}",
+  videoDetails: "视频详情",
+  detailTitle: "视频详情与播放选项",
+  detailsFailed: "视频详情加载失败",
+  playFailed: "播放失败",
+  progressFailed: "播放进度保存失败",
+  completed: "已完成",
+  watched: "已看 {{percent}}%",
+  watchedTime: "已看 {{time}}",
+  rssUnavailable: "{{count}} 个频道的 RSS 暂不可用",
+  importUnrecognized: "{{count}} 条记录无法识别或解析",
+  requestFailed: "YouTube 请求失败（HTTP {{status}}）",
+  playbackUnavailable: "YouTube 播放暂不可用（{{reason}}）",
+  viewCount: "{{count}} 次观看",
+  numberLocale: "zh-CN",
+  quality: "清晰度",
+  codec: "编码",
+  audio: "音轨语言",
+  subtitle: "默认字幕",
+  useSetting: "使用插件设置",
+  noSubtitle: "关闭字幕",
+  autoCaption: "{{label}}（自动生成）",
+  defaultAudio: "{{label}}（默认）",
+  aiSubtitle: "AI 双语字幕",
+  aiEnabled: "AI 双语字幕已启用",
+  aiNotConfigured: "可在插件设置中配置 AI 字幕接口",
+  playlist: "播放列表",
+  episode: "第 {{index}} 集",
+  playVideo: "播放视频",
+  playEpisode: "从该集播放",
+};
+
+const en = {
+  "manifest.name": "YouTube Subscriptions",
+  "manifest.description": "Browse YouTube subscriptions and channel uploads, import subscriptions, and play videos, Shorts, and playlists with resume and AI bilingual subtitles.",
+  "settings.defaultTab.label": "Default tab",
+  "settings.defaultTab.description": "The tab selected when first opening YouTube Subscriptions",
+  "settings.defaultTab.options.updates": "Updates",
+  "settings.defaultTab.options.channels": "Subscriptions",
+  "settings.defaultTab.options.explore": "Explore",
+  "settings.preferredQuality.label": "Preferred quality",
+  "settings.preferredQuality.description": "Prefer this video quality when it is available",
+  "settings.preferredQuality.options.2160": "4K 2160p",
+  "settings.preferredQuality.options.1440": "2K 1440p",
+  "settings.preferredQuality.options.1080": "1080p Full HD",
+  "settings.preferredQuality.options.720": "720p HD",
+  "settings.preferredQuality.options.480": "480p SD",
+  "settings.preferredCodec.label": "Preferred codec",
+  "settings.preferredCodec.description": "Prefer this codec when multiple playable codecs are available",
+  "settings.preferredCodec.options.avc": "H.264 / AVC (AV1 for 2K and 4K)",
+  "settings.preferredCodec.options.av1": "Prefer AV1",
+  "settings.subtitleMode.label": "Default subtitles",
+  "settings.subtitleMode.description": "Choose the default subtitle mode during playback",
+  "settings.subtitleMode.options.auto": "Prefer Chinese, then English or the original language",
+  "settings.subtitleMode.options.original": "Prefer the original language",
+  "settings.subtitleMode.options.off": "Subtitles off by default",
+  "settings.enableAiSubtitle.label": "Enable AI subtitles",
+  "settings.enableAiSubtitle.description": "Allow AI-translated subtitles during playback",
+  "settings.aiApiBase.label": "AI API base URL",
+  "settings.aiApiBase.description": "Base URL of the OpenAI-compatible subtitle translation API",
+  "settings.aiApiKey.label": "AI API key",
+  "settings.aiApiKey.description": "API key used to translate subtitles",
+  "settings.aiModel.label": "AI model",
+  "settings.aiModel.description": "Model used to translate subtitles",
+  "settings.aiTargetLang.label": "Subtitle target language",
+  "settings.aiTargetLang.description": "Target language for AI subtitle translation",
+  "settings.aiTargetLang.options.zh-CN": "Simplified Chinese",
+  "settings.aiTargetLang.options.zh-TW": "Traditional Chinese",
+  "settings.aiTargetLang.options.en": "English",
+  "settings.aiBilingual.label": "Show bilingual subtitles",
+  "settings.aiBilingual.description": "Show the original text alongside the AI translation",
+  "settings.showHomeSection.label": "Show YouTube on Home",
+  "settings.showHomeSection.description": "Show YouTube Updates on the LazyCat Movie home screen",
+  "settings.refreshOnOpen.label": "Refresh on open",
+  "settings.refreshOnOpen.description": "Refresh the current list when opening or returning to YouTube Subscriptions",
+  updates: "Updates",
+  channels: "Subscriptions",
+  explore: "Explore",
+  homeUpdates: "YouTube Updates",
+  searchSection: "YouTube Videos",
+  channel: "Channel",
+  category: "Category",
+  allSubscriptions: "All subscriptions",
+  music: "Music",
+  gaming: "Gaming",
+  news: "News",
+  live: "Live",
+  searchPlaceholder: "Search videos or channels, or paste a YouTube link or @handle…",
+  clearSearch: "Clear search",
+  refresh: "Refresh",
+  retry: "Retry",
+  loadMore: "Load more",
+  allLoaded: "All videos loaded",
+  loadFailed: "Could not load videos",
+  emptyFeed: "There are no videos in this channel",
+  emptySearch: "No matching videos",
+  noSubscriptions: "You have no subscriptions yet",
+  noSubscriptionsHint: "Import your subscriptions or search for a channel to subscribe.",
+  viewChannel: "View channel",
+  subscribe: "Subscribe",
+  subscribed: "Subscribed",
+  unsubscribe: "Unsubscribe",
+  subscriptionFailed: "Could not update the subscription",
+  subscriptionsFailed: "Could not load subscriptions",
+  importSubs: "Import subscriptions",
+  manageSubs: "Manage subscriptions ({{count}})",
+  importTitle: "Manage and import subscriptions",
+  importPlaceholder: "Paste subscriptions.csv from Google Takeout, YouTube OPML XML, or one @handle, channel URL, or channel ID per line",
+  chooseFile: "Choose file",
+  fileFailed: "Could not read the subscription file",
+  startImport: "Start import",
+  importFailed: "Could not import subscriptions",
+  importResult: "Added {{added}} · Already subscribed {{existing}} · Failed {{failed}}",
+  videoDetails: "Video details",
+  detailTitle: "Video details and playback options",
+  detailsFailed: "Could not load video details",
+  playFailed: "Playback failed",
+  progressFailed: "Could not save playback progress",
+  completed: "Completed",
+  watched: "{{percent}}% watched",
+  watchedTime: "Watched {{time}}",
+  rssUnavailable: "RSS is unavailable for {{count}} channels",
+  importUnrecognized: "Could not identify or resolve {{count}} entries",
+  requestFailed: "YouTube request failed (HTTP {{status}})",
+  playbackUnavailable: "YouTube playback is unavailable ({{reason}})",
+  viewCount: "{{count}} views",
+  numberLocale: "en",
+  quality: "Quality",
+  codec: "Codec",
+  audio: "Audio language",
+  subtitle: "Default subtitles",
+  useSetting: "Use plugin setting",
+  noSubtitle: "Subtitles off",
+  autoCaption: "{{label}} (auto-generated)",
+  defaultAudio: "{{label}} (default)",
+  aiSubtitle: "AI bilingual subtitles",
+  aiEnabled: "AI bilingual subtitles enabled",
+  aiNotConfigured: "Configure the AI subtitle API in plugin settings",
+  playlist: "Playlist",
+  episode: "Episode {{index}}",
+  playVideo: "Play video",
+  playEpisode: "Play from this episode",
+};
+
+const BACKEND_MESSAGES = {
+  "全部订阅": "All subscriptions",
+  "音乐": "Music",
+  "游戏": "Gaming",
+  "新闻": "News",
+  "直播": "Live",
+  "暂无订阅": "You have no subscriptions yet",
+  "暂无订阅频道": "You have no subscriptions yet",
+  "部分频道投稿暂时无法获取，请稍后刷新": "Some channel uploads are unavailable. Refresh to try again.",
+  "已识别频道": "Channel found",
+  "已识别 YouTube 频道": "YouTube channel found",
+  "已识别视频，点击即可播放": "Video found. Select it to play.",
+  "已识别播放列表": "Playlist found",
+  "请输入有效的 YouTube 视频链接或 ID": "Enter a valid YouTube video URL or ID",
+  "请输入有效的 YouTube 频道链接、@handle 或频道 ID": "Enter a YouTube channel URL, @handle, or channel ID",
+  "请输入订阅内容": "Enter subscriptions to import",
+  "未找到可导入的频道": "No channels found to import",
+  "YouTube 搜索暂不可用": "YouTube search is temporarily unavailable",
+  "YouTube 暂不可用，请稍后重试": "YouTube is temporarily unavailable. Try again later.",
+  "视频搜索暂不可用，请稍后重试": "Video search is temporarily unavailable. Try again later.",
+  "暂无可播放的视频流": "No playable stream is available",
+  "无法获取视频播放地址": "Could not resolve the video stream",
+  "视频不可用": "This video is unavailable",
+  "视频为私享视频": "This video is private",
+  "AI 字幕未配置": "AI subtitles are not configured",
+  "翻页已过期，请重新刷新列表": "This page has expired. Refresh the list to continue.",
+  "暂无订阅，可搜索或粘贴频道链接添加": "Search for a channel or paste a channel link to subscribe.",
+  "找不到该 YouTube 频道": "Could not find this YouTube channel",
+  "YouTube 网络请求失败，请稍后重试": "Could not connect to YouTube. Try again later.",
+  "YouTube 返回了无法读取的数据": "YouTube returned unreadable data",
+  "YouTube 列表暂不可用，请稍后重试": "The YouTube feed is temporarily unavailable. Try again later.",
+  "YouTube 播放暂不可用": "YouTube playback is temporarily unavailable",
+  "YouTube 未返回可播放的媒体流": "YouTube did not provide a playable stream",
+  "YouTube 视频标识无效": "Invalid YouTube video ID",
+  "YouTube 频道标识无效": "Invalid YouTube channel ID",
+  "导入内容超过 1 MiB，请分批粘贴": "The import exceeds 1 MiB. Paste it in smaller batches.",
+  "请粘贴 YouTube 频道、CSV 或 OPML": "Paste YouTube channels, CSV, or OPML to import",
+  "播放列表": "Playlist",
+};
+
+const NOTICE_PATTERNS = [
+  [/^(?<count>\d+) 个频道的 RSS 暂不可用$/, "rssUnavailable"],
+  [/^(?<count>\d+) 条记录无法识别或解析$/, "importUnrecognized"],
+  [/^YouTube 请求失败（HTTP (?<status>\d+)）$/, "requestFailed"],
+  [/^YouTube 播放暂不可用（(?<reason>.+)）$/, "playbackUnavailable"],
+];
+
+Object.assign(zh, Object.fromEntries(Object.keys(BACKEND_MESSAGES).map((message) => [message, message])));
+Object.assign(en, BACKEND_MESSAGES);
+
+const TABS = ["updates", "channels", "explore"];
+const EXPLORE_FILTERS = ["music", "gaming", "news", "live"];
+const PAGE_SIZE = 24;
+const PLAYLIST_LIMIT = 30;
+const EPISODE_PAGE_SIZE = 50;
+const EPISODE_QUEUE_LIMIT = 100;
+const SCROLL_MARGIN = 320;
+
+function list(value) {
+  return Array.isArray(value) ? value : [];
+}
+
+function videoKey(video) {
+  return String(video.videoId || video.id || "");
+}
+
+function mergeVideos(previous, incoming) {
+  const items = previous.slice();
+  const seen = new Set(items.map(videoKey));
+  for (const video of incoming) {
+    if (!video) continue;
+    const key = videoKey(video);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    items.push(video);
+  }
+  return items;
+}
+
+function playlistEntry({ videoId, id, title, cover, duration, isLive }) {
+  return { videoId: videoId || id, title, cover, duration, isLive };
+}
+
+function toAbsoluteHttpUrl(value) {
+  const input = String(value ?? "").trim();
+  if (!input) return "";
+  try {
+    const url = new URL(input, globalThis.window?.location?.origin ?? "http://localhost");
+    return url.protocol === "http:" || url.protocol === "https:" ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+
+function formatDuration(value) {
+  const seconds = Math.floor(Number(value));
+  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  const rest = String(seconds % 60).padStart(2, "0");
+  return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}` : `${minutes}:${rest}`;
+}
+
+function findScrollParent(element) {
+  for (let parent = element?.parentElement; parent && parent !== document.body && parent !== document.documentElement; parent = parent.parentElement) {
+    if (["auto", "scroll", "overlay"].includes(window.getComputedStyle(parent).overflowY)) return parent;
+  }
+  return null;
+}
+
+function scrollPills(event) {
+  const element = event.currentTarget;
+  const max = element.scrollWidth - element.clientWidth;
+  const delta = event.deltaY;
+  if (max <= 0 || !delta || Math.abs(event.deltaX) >= Math.abs(delta)) return;
+  if ((delta < 0 && element.scrollLeft <= 0) || (delta > 0 && element.scrollLeft >= max - 1)) return;
+  event.preventDefault();
+  const step = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientWidth : 1;
+  element.scrollLeft += delta * step;
+}
+
+function toolbarIcon(kind) {
+  const refresh = kind === "refresh";
+  return h("svg", {
+    class: refresh ? "yly-refresh-icon" : "yly-search-icon",
+    viewBox: "0 0 16 16",
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-width": "1.5",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    "aria-hidden": "true",
+  }, refresh
+    ? [h("path", { d: "M13.2 8a5.2 5.2 0 1 1-1.35-3.5M13.2 3v2.6h-2.6" })]
+    : [h("circle", { cx: 7, cy: 7, r: 4.75 }), h("path", { d: "m10.7 10.7 3.3 3.3" })]);
+}
+
+export function register(ctx) {
+  const disposeTranslations = ctx.ui.registerTranslations({ zh, en });
+  const t = (key, params) => ctx.ui.t(key, params);
+  const { Button, EmptyState, FormItem, Loading, Select, Textarea, TileCard } = ctx.ui.components;
+  const subscriptions = ref(null);
+  const subsCount = ref(0);
+  const subscriptionBusy = ref(false);
+  const subscriptionRevision = ref(0);
+  const videoProgress = ref(new Map());
+  let pageSnapshot = null;
+  let subscriptionDialog;
+  let openChannelOnPage;
+  let disposed = false;
+
+  function imageUrl(rawUrl) {
+    if (!rawUrl) return "";
+    return ctx.media?.getImageProxyUrl ? ctx.media.getImageProxyUrl(rawUrl) : rawUrl;
+  }
+
+  function message(error, fallback) {
+    return translateNotice(error?.message || fallback);
+  }
+
+  function translateNotice(notice) {
+    for (const [pattern, key] of NOTICE_PATTERNS) {
+      const match = pattern.exec(notice);
+      if (match) return t(key, match.groups);
+    }
+    return t(notice);
+  }
+
+  function responseError(result, fallback) {
+    return new Error(result?.error || result?.notice || fallback);
+  }
+
+  function progressFor(video) {
+    if (video.isLive) return null;
+    const saved = videoProgress.value.get(videoKey(video));
+    const duration = Number(saved?.duration || video.duration);
+    const position = Number(saved?.position ?? video.progressSec);
+    if ((saved?.completed ?? video.completed) || (duration > 0 && position >= duration)) {
+      return { percent: 100, label: t("completed") };
+    }
+    if (!(position > 0)) return null;
+    if (!(duration > 0)) return { label: t("watchedTime", { time: formatDuration(position) }) };
+    const percent = Math.max(1, Math.floor(100 * position / duration));
+    return { percent, label: t("watched", { percent }) };
+  }
+
+  async function playVideo(video, overrides = {}) {
+    const result = await ctx.plugin.invoke("preparePlay", {
+      videoId: videoKey(video),
+      ...(video.playlistId ? { playlistId: video.playlistId } : {}),
+      ...overrides,
+    });
+    if (!result?.ok) throw responseError(result, "playFailed");
+
+    const sources = list(result.items);
+    const requestedIndex = Math.max(0, Math.min(sources.length - 1, Math.trunc(Number(result.startIndex)) || 0));
+    const items = [];
+    const identities = new Map();
+    let startIndex = 0;
+    for (const [index, source] of sources.entries()) {
+      const url = toAbsoluteHttpUrl(source?.url);
+      if (!url) continue;
+      const id = String(source.id ?? source.videoId ?? index);
+      const rawLogo = toAbsoluteHttpUrl(source.logo);
+      const logo = rawLogo && new URL(rawLogo).origin !== globalThis.window?.location?.origin
+        ? toAbsoluteHttpUrl(imageUrl(rawLogo))
+        : rawLogo;
+      if (index <= requestedIndex) startIndex = items.length;
+      items.push({
+        id,
+        title: String(source.title || video.title || id),
+        url,
+        ...(logo ? { logo } : {}),
+        isLive: Boolean(source.isLive),
+        startTime: source.startTime,
+        duration: source.duration,
+      });
+      identities.set(id, {
+        videoId: source.videoId || (index === requestedIndex ? videoKey(video) : ""),
+        duration: source.duration,
+        isLive: source.isLive,
+      });
+    }
+    if (!items.length) throw new Error("playFailed");
+
+    let reportedFailure = false;
+    await ctx.player.playCustomStream({
+      items,
+      startIndex,
+      async onProgress({ itemId, positionSec, durationSec, trigger }) {
+        const item = identities.get(String(itemId));
+        if (!item?.videoId) return;
+        const duration = Number(durationSec) || Number(item.duration);
+        const position = Number(positionSec);
+        if (!item.isLive && Number.isFinite(position) && position >= 0) {
+          const completed = position === 0
+            ? videoProgress.value.get(item.videoId)?.completed ?? (item.videoId === videoKey(video) && video.completed)
+            : duration > 0 && position >= duration * 0.95;
+          videoProgress.value = new Map(videoProgress.value).set(item.videoId, { position, duration, completed });
+        }
+        try {
+          const response = await ctx.plugin.invoke("reportProgress", {
+            itemId, videoId: item.videoId, positionSec, durationSec, trigger,
+          });
+          if (response?.ok === false) throw new Error();
+        } catch {
+          if (!reportedFailure) ctx.ui.toast.error(t("progressFailed"));
+          reportedFailure = true;
+        }
+      },
+    });
+  }
+
+  function setSubscriptions(result) {
+    const items = list(result.items);
+    subscriptions.value = items;
+    subsCount.value = result.count ?? items.length;
+  }
+
+  function isSubscribed(channel) {
+    return subscriptions.value
+      ? subscriptions.value.some((item) => item.channelId === channel.channelId)
+      : Boolean(channel.subscribed);
+  }
+
+  async function changeSubscriptions(action, payload, fallback) {
+    if (subscriptionBusy.value) return;
+    subscriptionBusy.value = true;
+    try {
+      const result = await ctx.plugin.invoke(action, payload);
+      if (!result || result.ok === false || (action === "toggleSubscription" && result.notice)) {
+        throw responseError(result, fallback);
+      }
+      setSubscriptions(result);
+      subscriptionRevision.value++;
+      return result;
+    } finally {
+      subscriptionBusy.value = false;
+    }
+  }
+
+  async function toggleSubscription(channel) {
+    const { channelId, name, avatar, handle, subscribersText } = channel;
+    try {
+      await changeSubscriptions("toggleSubscription", { channelId, name, avatar, handle, subscribersText }, "subscriptionFailed");
+    } catch (err) {
+      ctx.ui.toast.error(message(err, "subscriptionFailed"));
+    }
+  }
+
+  function subscriptionButton(channel, manage = false) {
+    if (!channel?.channelId) return null;
+    const active = isSubscribed(channel);
+    const label = t(manage ? "unsubscribe" : active ? "subscribed" : "subscribe");
+    return h("button", {
+      class: ["yly-subscribe-pill", active && "yly-subscribe-active"],
+      type: "button",
+      disabled: subscriptionBusy.value,
+      "aria-pressed": manage ? undefined : active,
+      title: t(active || manage ? "unsubscribe" : "subscribe"),
+      onClick: () => toggleSubscription(channel),
+    }, label);
+  }
+
+  function channelName(channel) {
+    return channel.name || channel.handle || channel.channelId;
+  }
+
+  function channelIdentity(channel) {
+    const name = channelName(channel) || "";
+    const avatar = imageUrl(channel.avatar);
+    const meta = [channel.handle && channel.handle !== name && channel.handle, channel.subscribersText].filter(Boolean).join(" · ");
+    return [
+      avatar
+        ? h("img", { class: "yly-channel-avatar", src: avatar, alt: "", loading: "lazy", referrerpolicy: "no-referrer" })
+        : h("span", { class: "yly-channel-avatar", "aria-hidden": "true" }, Array.from(name)[0]),
+      h("span", { class: "yly-channel-info" }, [
+        h("span", { class: "yly-channel-name", title: name }, name),
+        meta ? h("span", { class: "yly-channel-meta", title: meta }, meta) : null,
+      ]),
+    ];
+  }
+
+  function renderError(error, retry) {
+    return h("div", { class: "yly-error", role: "alert" }, [
+      h("span", null, error),
+      retry ? h(Button, { size: "small", onClick: retry }, () => t("retry")) : null,
+    ]);
+  }
+
+  const ImportSubsDialog = defineComponent({
+    name: "ImportSubsDialog",
+    props: { onDismiss: Function, onViewChannel: Function },
+    setup(props) {
+      const input = ref("");
+      const fileInput = ref(null);
+      const reading = ref(false);
+      const importing = ref(false);
+      const loading = ref(false);
+      const listError = ref("");
+      const importError = ref("");
+      const stats = ref(null);
+
+      async function loadSubscriptions() {
+        const revision = subscriptionRevision.value;
+        loading.value = true;
+        listError.value = "";
+        try {
+          const result = await ctx.plugin.invoke("listSubscriptions");
+          if (!result || result.ok === false) throw responseError(result, "subscriptionsFailed");
+          if (revision === subscriptionRevision.value) setSubscriptions(result);
+        } catch (err) {
+          listError.value = message(err, "subscriptionsFailed");
+        } finally {
+          loading.value = false;
+        }
+      }
+
+      async function readFile(event) {
+        const element = event.target;
+        const file = element.files?.[0];
+        if (!file || reading.value || importing.value) return;
+        reading.value = true;
+        importError.value = "";
+        stats.value = null;
+        try {
+          input.value = await file.text();
+        } catch {
+          importError.value = t("fileFailed");
+        } finally {
+          element.value = "";
+          reading.value = false;
+        }
+      }
+
+      async function importSubscriptions() {
+        if (importing.value || reading.value || subscriptionBusy.value || !input.value.trim()) return;
+        importing.value = true;
+        importError.value = "";
+        stats.value = null;
+        try {
+          const result = await changeSubscriptions("importSubscriptions", { text: input.value }, "importFailed");
+          if (result) {
+            stats.value = result;
+            listError.value = "";
+          }
+        } catch (err) {
+          importError.value = message(err, "importFailed");
+        } finally {
+          importing.value = false;
+        }
+      }
+
+      onMounted(loadSubscriptions);
+      onBeforeUnmount(() => props.onDismiss?.());
+
+      return () => h("div", { class: "yly-dialog" }, [
+        h(Textarea, {
+          modelValue: input.value,
+          placeholder: t("importPlaceholder"),
+          "aria-label": t("importPlaceholder"),
+          rows: 5,
+          disabled: importing.value || reading.value,
+          "onUpdate:modelValue": (value) => { input.value = value; },
+        }),
+        h("div", { class: "yly-import-actions" }, [
+          h("input", { ref: fileInput, type: "file", accept: ".csv,.opml,.xml,.txt", hidden: true, onChange: readFile }),
+          h(Button, {
+            disabled: importing.value || reading.value,
+            size: "small",
+            onClick: () => fileInput.value?.click(),
+          }, () => t("chooseFile")),
+          h(Button, {
+            variant: "primary",
+            size: "small",
+            disabled: subscriptionBusy.value || importing.value || reading.value || !input.value.trim(),
+            loading: importing.value,
+            onClick: importSubscriptions,
+          }, () => t("startImport")),
+        ]),
+        importError.value ? renderError(importError.value) : null,
+        stats.value ? h("div", { class: "yly-notice", role: "status" }, [
+          h("span", null, t("importResult", stats.value)),
+          stats.value.notice ? h("span", null, translateNotice(stats.value.notice)) : null,
+        ]) : null,
+        h("section", { class: "yly-subscriptions" }, [
+          h("h3", { class: "yly-episode-heading" }, t("channels")),
+          listError.value ? renderError(listError.value, loadSubscriptions) : null,
+          loading.value ? h(Loading) : null,
+          !loading.value && !listError.value && !subscriptions.value?.length
+            ? h(EmptyState, { title: t("noSubscriptions") }) : null,
+          subscriptions.value?.length ? h("ul", { class: "yly-subscription-list" },
+            subscriptions.value.map((channel) => h("li", { class: "yly-subscription-row", key: channel.channelId }, [
+              h("button", { type: "button", class: "yly-channel-profile", onClick: () => props.onViewChannel(channel) },
+                channelIdentity(channel)),
+              subscriptionButton(channel, true),
+            ]))) : null,
+        ]),
+      ]);
+    },
+  });
+
+  function openSubscriptions() {
+    if (subscriptionDialog || disposed) return;
+    const handle = ctx.ui.openDialog({
+      title: t("importTitle"),
+      component: ImportSubsDialog,
+      props: {
+        onDismiss() {
+          if (subscriptionDialog === handle) subscriptionDialog = undefined;
+        },
+        onViewChannel(channel) {
+          handle.close();
+          return openChannelOnPage?.(channel);
+        },
+      },
+    });
+    subscriptionDialog = handle;
+  }
+
+  const VideoDetailDialog = defineComponent({
+    name: "VideoDetailDialog",
+    props: { video: { type: Object, required: true }, onClose: Function },
+    setup(props) {
+      const info = ref(null);
+      const error = ref("");
+      const loading = ref(true);
+      const playing = ref(false);
+      const selectedId = ref(videoKey(props.video));
+      const quality = ref("");
+      const codec = ref("");
+      const audioLang = ref("");
+      const subtitleId = ref("");
+      const loadingEpisodes = ref(false);
+      const episodeError = ref("");
+      let episodePage = 1;
+
+      async function inspect() {
+        loading.value = true;
+        error.value = "";
+        try {
+          const result = await ctx.plugin.invoke("inspectVideo", {
+            videoId: videoKey(props.video),
+            ...(props.video.playlistId ? { playlistId: props.video.playlistId } : {}),
+          });
+          if (!result?.ok) throw responseError(result, "detailsFailed");
+          info.value = result;
+          selectedId.value = videoKey(result) || videoKey(props.video);
+          episodePage = 1;
+        } catch (err) {
+          error.value = message(err, "detailsFailed");
+        } finally {
+          loading.value = false;
+        }
+      }
+
+      onMounted(inspect);
+
+      async function loadEpisodes() {
+        const current = info.value;
+        const playlist = current?.playlist;
+        if (!playlist?.nextCursor || loadingEpisodes.value) return;
+        loadingEpisodes.value = true;
+        episodeError.value = "";
+        const page = episodePage + 1;
+        try {
+          const result = await ctx.plugin.invoke("listFeed", {
+            tab: "explore", subFilter: "", keyword: `https://www.youtube.com/playlist?list=${encodeURIComponent(playlist.id)}`,
+            page, pageSize: EPISODE_PAGE_SIZE, cursor: playlist.nextCursor, forceRefresh: false,
+          });
+          if (result.notice && !result.items?.length) throw responseError(result, "loadFailed");
+          info.value = { ...current, playlist: {
+            ...playlist, items: mergeVideos(list(playlist.items), list(result.items)), nextCursor: result.nextCursor,
+          } };
+          episodePage = page;
+        } catch (err) {
+          episodeError.value = message(err, "loadFailed");
+        } finally {
+          loadingEpisodes.value = false;
+        }
+      }
+
+      async function playSelection() {
+        if (playing.value || !info.value) return;
+        const current = info.value;
+        const episodes = list(current.playlist?.items);
+        const selectedIndex = episodes.findIndex((entry) => videoKey(entry) === selectedId.value);
+        const video = { ...props.video, ...current, ...episodes[selectedIndex], videoId: selectedId.value };
+        const playlistId = current.playlist?.id || props.video.playlistId;
+        const queueStart = Math.max(0, Math.min(selectedIndex - EPISODE_PAGE_SIZE, episodes.length - EPISODE_QUEUE_LIMIT));
+        const queue = episodes.slice(queueStart, queueStart + EPISODE_QUEUE_LIMIT);
+        playing.value = true;
+        try {
+          await playVideo(video, {
+            ...(playlistId ? { playlistId } : {}),
+            ...(queue.length ? { playlist: queue.map(playlistEntry) } : {}),
+            ...(quality.value ? { quality: Number(quality.value) } : {}),
+            ...(codec.value ? { codec: codec.value } : {}),
+            ...(audioLang.value ? { audioLang: audioLang.value } : {}),
+            ...(subtitleId.value ? { subtitleId: subtitleId.value } : {}),
+          });
+          props.onClose?.();
+        } catch (err) {
+          ctx.ui.toast.error(message(err, "playFailed"));
+        } finally {
+          playing.value = false;
+        }
+      }
+
+      function playOption(key, model, options, update = (value) => { model.value = value; }) {
+        const label = t(key);
+        return h(FormItem, { label }, () => h(Select, {
+          modelValue: model.value,
+          options: [{ value: "", label: t("useSetting") }, ...options],
+          "aria-label": label,
+          "onUpdate:modelValue": update,
+        }));
+      }
+
+      function renderEpisodes(playlist) {
+        const entries = list(playlist?.items);
+        if (!entries.length && !playlist?.nextCursor) return null;
+        return h("section", { class: "yly-episode-section" }, [
+          h("h3", { class: "yly-episode-heading" }, !playlist.title || playlist.title === "播放列表" ? t("playlist") : playlist.title),
+          h("ul", { class: "yly-episodes" }, entries.map((entry, index) => {
+            const id = videoKey(entry);
+            const active = selectedId.value === id;
+            const duration = entry.isLive ? t("live") : entry.durationText || formatDuration(entry.duration);
+            return h("li", { key: `${id}:${index}` }, [
+              h("button", {
+                class: ["yly-episode", active && "yly-episode-active"],
+                type: "button",
+                disabled: !id,
+                "aria-pressed": active,
+                onClick: () => { selectedId.value = id; },
+              }, [
+                h("span", { class: "yly-episode-title" }, entry.title || t("episode", { index: index + 1 })),
+                duration ? h("span", { class: "yly-episode-meta" }, duration) : null,
+              ]),
+            ]);
+          })),
+          episodeError.value ? renderError(episodeError.value, loadEpisodes) : playlist.nextCursor ? h(Button, {
+            size: "small", variant: "text", disabled: loadingEpisodes.value, loading: loadingEpisodes.value, onClick: loadEpisodes,
+          }, () => t("loadMore")) : null,
+        ]);
+      }
+
+      return () => {
+        const current = info.value ?? props.video;
+        const channel = current.channel ?? props.video.channel;
+        const cover = imageUrl(current.cover || props.video.cover);
+        const qualities = list(current.qualities);
+        const codecs = [...new Set(qualities
+          .filter((entry) => !quality.value || String(entry.height) === quality.value)
+          .flatMap((entry) => list(entry.codecs)))];
+        const audio = new Map();
+        for (const track of list(current.audioTracks)) {
+          const value = track.lang || track.id;
+          if (!value || (audio.has(value) && !track.isDefault)) continue;
+          const label = track.label || value;
+          audio.set(value, { value, label: track.isDefault ? t("defaultAudio", { label }) : label });
+        }
+        const subtitles = list(current.subtitles).map((entry) => {
+          const label = entry.label || entry.lang || entry.id;
+          return { value: entry.id, label: entry.isAuto ? t("autoCaption", { label }) : label };
+        });
+        if (current.aiSubtitleEnabled && current.aiSubtitleConfigured && subtitles.length > 0) {
+          subtitles.push({ value: "ai", label: t("aiSubtitle") });
+        }
+        return h("div", { class: "yly-dialog" }, [
+          h("div", { class: "yly-video-banner" }, [
+            cover ? h("img", { class: "yly-video-thumb", src: cover, alt: "", referrerpolicy: "no-referrer" }) : null,
+            h("div", { class: "yly-video-info" }, [
+              h("div", { class: "yly-video-title" }, current.title || props.video.title),
+              channel ? h("div", { class: "yly-video-owner" }, [
+                ...channelIdentity(channel),
+                subscriptionButton(channel),
+              ]) : null,
+            ]),
+          ]),
+          loading.value ? h("div", { class: "yly-page-center" }, [h(Loading)]) : null,
+          error.value ? renderError(error.value, inspect) : null,
+          info.value ? [
+            current.aiSubtitleEnabled && (!current.aiSubtitleConfigured || subtitles.length > 0) ? h("div", { class: "yly-ai-status" }, [
+              current.aiSubtitleConfigured ? h("span", { class: "yly-notice" }, t("aiEnabled"))
+                : h("span", { class: "yly-notice" }, t("aiNotConfigured")),
+            ]) : null,
+            current.description ? h("p", { class: "yly-description" }, current.description) : null,
+            h("div", { class: "yly-play-options" }, [
+              playOption("quality", quality, qualities.map((entry) => ({
+                value: String(entry.height), label: t(entry.label || `${entry.height}p`),
+              })), (value) => {
+                quality.value = value;
+                if (codec.value && value &&
+                    !qualities.some((entry) => String(entry.height) === value && list(entry.codecs).includes(codec.value))) {
+                  codec.value = "";
+                }
+              }),
+              playOption("codec", codec, codecs.map((value) => ({ value, label: value.toUpperCase() }))),
+              audio.size > 1 ? playOption("audio", audioLang, [...audio.values()]) : null,
+              playOption("subtitle", subtitleId, [{ value: "off", label: t("noSubtitle") }, ...subtitles]),
+            ]),
+            renderEpisodes(current.playlist),
+            h("div", { class: "yly-dialog-actions" }, [
+              h(Button, { variant: "primary", disabled: playing.value, loading: playing.value, onClick: playSelection },
+                () => t(current.playlist?.items?.length ? "playEpisode" : "playVideo")),
+            ]),
+          ] : null,
+        ]);
+      };
+    },
+  });
+
+  const YlyVideoCard = defineComponent({
+    name: "YlyVideoCard",
+    props: {
+      item: { type: Object, required: true },
+      getPlaylistItems: Function,
+      isMobile: Boolean,
+    },
+    setup(props) {
+      const playing = ref(false);
+
+      async function play() {
+        if (playing.value) return;
+        playing.value = true;
+        try {
+          const items = props.getPlaylistItems?.();
+          const playlist = items?.slice(0, PLAYLIST_LIMIT).map(playlistEntry);
+          await playVideo(props.item, playlist?.length ? { playlist } : undefined);
+        } catch (err) {
+          ctx.ui.toast.error(message(err, "playFailed"));
+        } finally {
+          playing.value = false;
+        }
+      }
+
+      function showDetails(event) {
+        event?.stopPropagation();
+        const handle = ctx.ui.openDialog({
+          title: t("detailTitle"),
+          component: VideoDetailDialog,
+          props: { video: props.item, onClose: () => handle.close() },
+        });
+      }
+
+      return () => {
+        const video = props.item;
+        const progress = progressFor(video);
+        const views = video.views > 0
+          ? t("viewCount", { count: new Intl.NumberFormat(t("numberLocale"), { notation: "compact" }).format(video.views) })
+          : video.viewsText;
+        const metadata = [video.channel?.name, views, video.publishedText].filter(Boolean).join(" · ");
+        return h("div", { class: "yly-video-card" }, [
+          h(TileCard, {
+            title: String(video.title || videoKey(video)),
+            subtitle: metadata,
+            imageUrl: imageUrl(video.cover),
+            imageFit: "cover",
+            playable: true,
+            meta: video.isLive ? t("live") : video.durationText || formatDuration(video.duration),
+            onClick: play,
+            onPlay: play,
+          }),
+          progress ? h("div", { class: "yly-video-overlay" }, [
+            h("div", {
+              class: ["yly-video-progress", progress.percent == null && "yly-video-progress-indeterminate"],
+              role: "progressbar",
+              "aria-label": video.title || videoKey(video),
+              "aria-valuemin": 0,
+              "aria-valuemax": 100,
+              "aria-valuenow": progress.percent,
+              "aria-valuetext": progress.label,
+            }, [h("span", { style: { width: `${progress.percent ?? 100}%` } })]),
+          ]) : null,
+          h("div", { class: ["yly-card-actions", props.isMobile && "yly-card-actions-visible"] }, [
+            h("button", {
+              class: "yly-icon-btn",
+              type: "button",
+              title: t("videoDetails"),
+              "aria-label": t("videoDetails"),
+              onClick: showDetails,
+            }, "···"),
+          ]),
+        ]);
+      };
+    },
+  });
+
+  function pills(options, selected, label, onSelect) {
+    return h("div", { class: "yly-pills-scroll", onWheel: scrollPills }, [
+      h("div", { class: "yly-pills", role: "group", "aria-label": label }, options.map((option) => {
+        const active = option.value === selected;
+        return h("button", {
+          key: option.value,
+          type: "button",
+          class: ["yly-pill", active && "yly-pill-active"],
+          "aria-pressed": active,
+          onClick: () => onSelect(option.value),
+        }, [
+          h("span", null, option.label),
+          typeof option.count === "number" ? h("span", { class: "yly-pill-count" }, String(option.count)) : null,
+        ]);
+      })),
+    ]);
+  }
+
+  function renderMatchedChannel(channel, open) {
+    return h("div", { class: "yly-channel-card", key: channel.channelId }, [
+      h("div", { class: "yly-channel-profile" }, channelIdentity(channel)),
+      h("div", { class: "yly-channel-actions" }, [
+        h("button", {
+          class: "yly-subscribe-pill",
+          type: "button",
+          onClick: () => open(channel),
+        }, t("viewChannel")),
+        subscriptionButton(channel),
+      ]),
+    ]);
+  }
+
+  const YouTubePage = defineComponent({
+    name: "YlyYouTubePage",
+    props: { isMobile: Boolean },
+    setup(props) {
+      const root = ref(null);
+      const sentinel = ref(null);
+      const feed = ref(pageSnapshot);
+      const tab = ref(feed.value?.tab ?? "updates");
+      const subFilter = ref(feed.value?.subFilter ?? "");
+      const keyword = ref(feed.value?.keyword ?? "");
+      const previewChannel = ref(feed.value?.previewChannel ?? null);
+      const busy = ref(feed.value ? "" : "replace");
+      const error = ref("");
+      const appendError = ref("");
+      let settings = {};
+      let requestSeq = 0;
+      let debounceTimer;
+      let composing = false;
+      let scrollParent;
+      let scrollTarget;
+      let scrollObserver;
+      let pageObserver;
+      let stackPage;
+      let wasHidden = false;
+      let mounted = false;
+      let active = true;
+      let opening;
+      let autoTopUps = 0;
+      let emptyAppends = 0;
+
+      const hidden = () => Boolean(stackPage && (
+        stackPage.classList.contains("rs-page-hidden") || stackPage.getAttribute("aria-hidden") === "true"
+      ));
+      const canUsePage = () => mounted && active && !hidden();
+
+      function viewportIsUnderfilled() {
+        const scroller = scrollParent ?? globalThis.document?.scrollingElement;
+        return scroller && scroller.clientHeight > 0 && scroller.scrollHeight <= scroller.clientHeight;
+      }
+
+      function nearBottom() {
+        if (scrollParent) {
+          return scrollParent.scrollHeight - scrollParent.clientHeight - scrollParent.scrollTop <= SCROLL_MARGIN;
+        }
+        return sentinel.value?.getBoundingClientRect?.().top <= (globalThis.window?.innerHeight ?? 0) + SCROLL_MARGIN;
+      }
+
+      function maybeLoadMore(shortOnly = false) {
+        if (!canUsePage() || busy.value || appendError.value || composing || debounceTimer != null || !feed.value?.hasMore) return;
+        if (viewportIsUnderfilled()) {
+          if (autoTopUps >= 2) return;
+          autoTopUps++;
+        } else if (shortOnly) {
+          return;
+        }
+        void loadFeed({ append: true });
+      }
+
+      function onScroll() {
+        if (nearBottom()) maybeLoadMore();
+      }
+
+      async function loadFeed({ append = false, clear = false, forceRefresh = false } = {}) {
+        if (append && (busy.value || !feed.value?.hasMore || composing || debounceTimer != null)) return;
+        const previous = feed.value;
+        const revision = subscriptionRevision.value;
+        const seq = ++requestSeq;
+        const query = {
+          tab: tab.value,
+          subFilter: subFilter.value,
+          keyword: append ? previous.keyword : keyword.value.trim(),
+          page: append ? previous.nextPage : 1,
+          pageSize: PAGE_SIZE,
+          cursor: append ? previous.nextCursor : "",
+          forceRefresh,
+        };
+        const channel = query.tab === "channels" && !query.keyword && previewChannel.value?.channelId === query.subFilter
+          ? previewChannel.value : null;
+        const channelQuery = channel && { ...query, keyword: `https://www.youtube.com/channel/${encodeURIComponent(channel.channelId)}` };
+        busy.value = append ? "append" : "replace";
+        appendError.value = "";
+        if (!append) {
+          error.value = "";
+          autoTopUps = 0;
+          emptyAppends = 0;
+          if (clear) feed.value = null;
+        }
+
+        let retryEmptyAppend = false;
+        try {
+          let useChannelLink = Boolean(channelQuery && append && previous.useChannelLink);
+          let result = await ctx.plugin.invoke("listFeed", useChannelLink ? channelQuery : query);
+          if (seq !== requestSeq) return;
+          let subFilters = result.subFilters;
+          if (channelQuery && !useChannelLink && String(result.activeSubFilter ?? query.subFilter) !== query.subFilter) {
+            result = await ctx.plugin.invoke("listFeed", channelQuery);
+            if (seq !== requestSeq) return;
+            subFilters = result.subFilters?.length ? result.subFilters : subFilters;
+            useChannelLink = true;
+          }
+          const items = mergeVideos(append ? previous.items : [], list(result.items));
+          const currentFilter = useChannelLink ? query.subFilter : String(result.activeSubFilter ?? query.subFilter);
+          if (revision === subscriptionRevision.value && Number.isFinite(result.subsCount)) subsCount.value = result.subsCount;
+          feed.value = {
+            tab: query.tab,
+            subFilter: currentFilter,
+            keyword: query.keyword,
+            previewChannel: channel,
+            useChannelLink,
+            items,
+            subFilters: append && !subFilters?.length ? previous.subFilters : list(subFilters),
+            matchedChannels: channel ? [] : append && !result.matchedChannels?.length
+              ? previous.matchedChannels : list(result.matchedChannels),
+            notice: result.notice ?? (append ? previous.notice : ""),
+            hasMore: Boolean(result.hasMore),
+            nextCursor: result.nextCursor ?? "",
+            nextPage: query.page + 1,
+            subscriptionRevision: revision,
+          };
+          subFilter.value = currentFilter;
+          pageSnapshot = feed.value;
+          emptyAppends = append && items.length === previous.items.length ? emptyAppends + 1 : 0;
+          retryEmptyAppend = emptyAppends > 0 && emptyAppends <= 2;
+        } catch (err) {
+          if (seq !== requestSeq) return;
+          const label = message(err, "loadFailed");
+          if (append) appendError.value = label;
+          else if (feed.value) ctx.ui.toast.error(label);
+          else error.value = label;
+        } finally {
+          if (seq === requestSeq) busy.value = "";
+        }
+        await nextTick();
+        if (seq !== requestSeq) return;
+        if (retryEmptyAppend && nearBottom()) maybeLoadMore();
+        else maybeLoadMore(true);
+      }
+
+      function stopDebounce() {
+        clearTimeout(debounceTimer);
+        debounceTimer = undefined;
+      }
+
+      function reload({ toTop = false, ...options } = {}) {
+        stopDebounce();
+        if (toTop) {
+          if (scrollParent) scrollParent.scrollTop = 0;
+          else globalThis.window?.scrollTo?.(0, 0);
+        }
+        return loadFeed(options);
+      }
+
+      function selectTab(value) {
+        if (value === tab.value) return;
+        tab.value = value;
+        subFilter.value = "";
+        previewChannel.value = null;
+        return reload({ clear: true, toTop: true });
+      }
+
+      function selectSubFilter(value) {
+        if (value === subFilter.value) return;
+        subFilter.value = value;
+        if (previewChannel.value?.channelId !== value) previewChannel.value = null;
+        return reload({ clear: true, toTop: true });
+      }
+
+      function openChannel(channel) {
+        tab.value = "channels";
+        subFilter.value = channel.channelId;
+        previewChannel.value = channel;
+        keyword.value = "";
+        return reload({ clear: true, toTop: true });
+      }
+
+      function submitSearch() {
+        if (keyword.value.trim()) previewChannel.value = null;
+        return reload({ clear: true, toTop: true });
+      }
+
+      function changeKeyword(event) {
+        keyword.value = event.target.value;
+        stopDebounce();
+        if (composing || event.isComposing) return;
+        debounceTimer = setTimeout(() => {
+          debounceTimer = undefined;
+          if (canUsePage()) void submitSearch();
+        }, 280);
+      }
+
+      function clearSearch() {
+        keyword.value = "";
+        return submitSearch();
+      }
+
+      function setupScrollObserver() {
+        scrollObserver?.disconnect();
+        scrollObserver = undefined;
+        if (typeof IntersectionObserver === "undefined" || !sentinel.value) return;
+        scrollObserver = new IntersectionObserver((entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) maybeLoadMore();
+        }, { root: scrollParent ?? null, rootMargin: `${SCROLL_MARGIN}px 0px` });
+        scrollObserver.observe(sentinel.value);
+      }
+
+      function checkOnOpen() {
+        if (!canUsePage() || opening) return opening;
+        opening = (async () => {
+          try {
+            settings = (await ctx.plugin.getSettings())?.settings ?? settings;
+          } catch {
+            // Keep the last readable settings during a temporary host failure.
+          }
+          if (!canUsePage()) return;
+          if (!feed.value && requestSeq === 0 && TABS.includes(settings.defaultTab)) tab.value = settings.defaultTab;
+          const autoRefresh = settings.refreshOnOpen !== false;
+          const edited = Boolean(feed.value && keyword.value.trim() !== feed.value.keyword);
+          if (autoRefresh || !feed.value?.items.length || feed.value.subscriptionRevision !== subscriptionRevision.value || edited) {
+            void reload({ clear: edited, toTop: edited, forceRefresh: autoRefresh });
+          } else maybeLoadMore(true);
+        })().finally(() => { opening = undefined; });
+        return opening;
+      }
+
+      watch(sentinel, setupScrollObserver, { flush: "post" });
+      watch(subscriptionRevision, () => {
+        if (canUsePage()) void reload();
+      });
+      onMounted(() => {
+        mounted = true;
+        openChannelOnPage = openChannel;
+        if (root.value && typeof window !== "undefined") {
+          scrollParent = findScrollParent(root.value);
+          scrollTarget = scrollParent ?? window;
+          scrollTarget.addEventListener("scroll", onScroll, { passive: true });
+          setupScrollObserver();
+          stackPage = root.value.closest(".rs-page");
+          if (stackPage && typeof MutationObserver !== "undefined") {
+            wasHidden = hidden();
+            pageObserver = new MutationObserver(() => {
+              const nowHidden = hidden();
+              const returning = wasHidden && !nowHidden;
+              wasHidden = nowHidden;
+              if (returning) void checkOnOpen();
+            });
+            pageObserver.observe(stackPage, { attributes: true, attributeFilter: ["class", "aria-hidden"] });
+          }
+        }
+        return checkOnOpen();
+      });
+      onActivated(() => {
+        active = true;
+        openChannelOnPage = openChannel;
+        return checkOnOpen();
+      });
+      onDeactivated(() => {
+        active = false;
+        if (openChannelOnPage === openChannel) openChannelOnPage = undefined;
+      });
+      onBeforeUnmount(() => {
+        mounted = false;
+        requestSeq++;
+        stopDebounce();
+        if (openChannelOnPage === openChannel) openChannelOnPage = undefined;
+        scrollTarget?.removeEventListener("scroll", onScroll);
+        scrollObserver?.disconnect();
+        pageObserver?.disconnect();
+      });
+
+      function renderSearch() {
+        return h("div", { class: "yly-search-pill" }, [
+          toolbarIcon("search"),
+          h("input", {
+            class: "yly-search-input",
+            type: "text",
+            inputmode: "search",
+            value: keyword.value,
+            placeholder: t("searchPlaceholder"),
+            "aria-label": t("searchPlaceholder"),
+            onInput: changeKeyword,
+            onCompositionstart() { composing = true; stopDebounce(); },
+            onCompositionend(event) { composing = false; changeKeyword(event); },
+            onKeydown(event) {
+              if (event.key === "Enter" && !composing && !event.isComposing && event.keyCode !== 229) {
+                event.preventDefault();
+                return submitSearch();
+              }
+            },
+          }),
+          keyword.value ? h("button", {
+            class: "yly-search-clear",
+            type: "button",
+            title: t("clearSearch"),
+            "aria-label": t("clearSearch"),
+            onClick: clearSearch,
+          }, "×") : null,
+        ]);
+      }
+
+      function renderRefresh() {
+        const refreshing = busy.value === "replace";
+        return h("div", { class: ["yly-pills", "yly-action-pills"] }, [
+          h("button", {
+            class: ["yly-pill", "yly-pill-action"],
+            type: "button",
+            disabled: refreshing,
+            "aria-busy": refreshing,
+            onClick: () => reload({ forceRefresh: true }),
+          }, [toolbarIcon("refresh"), h("span", null, t("refresh"))]),
+        ]);
+      }
+
+      function renderSubFilters() {
+        if (tab.value === "updates") return null;
+        const options = list(feed.value?.subFilters).map((option) => ({
+          ...option,
+          value: String(option.value),
+        }));
+        if (tab.value === "channels") {
+          if (!options.some(({ value }) => value === "all" || value === "")) {
+            options.unshift({ value: "all", label: "全部订阅" });
+          }
+          if (options.length === 1) {
+            options.push(...list(subscriptions.value).map((channel) => ({
+              value: channel.channelId, label: channelName(channel),
+            })));
+          }
+          const preview = previewChannel.value;
+          if (preview && !options.some(({ value }) => value === preview.channelId)) {
+            options.push({ value: preview.channelId, label: channelName(preview) });
+          }
+        }
+        if (tab.value === "explore" && !options.length) {
+          options.push(...EXPLORE_FILTERS.map((value) => ({ value, label: value })));
+        }
+        const label = t(tab.value === "explore" ? "category" : "channel");
+        const filters = options.map((option) => ({
+          ...option,
+          label: tab.value === "explore" ? t(option.label) :
+            option.value === "all" || option.value === "" ? t("allSubscriptions") : option.label,
+        }));
+        return h("div", { class: ["yly-filter-row", "yly-subfilter-row"] }, [
+          !props.isMobile ? h("span", { class: "yly-filter-label" }, label) : null,
+          props.isMobile && filters.length > 4
+            ? h("div", { class: "yly-filter-select" }, [h(Select, {
+                modelValue: subFilter.value,
+                options: filters.map((option) => ({
+                  value: option.value,
+                  label: typeof option.count === "number" ? `${option.label} (${option.count})` : option.label,
+                })),
+                "aria-label": label,
+                "onUpdate:modelValue": selectSubFilter,
+              })])
+            : pills(filters, subFilter.value, label, selectSubFilter),
+        ]);
+      }
+
+      function renderFeed(items, matchingChannels) {
+        if (!items.length && busy.value === "replace") return h("div", { class: "yly-page-center" }, [h(Loading)]);
+        if (error.value) return renderError(error.value, () => reload());
+        if (!items.length) {
+          if (feed.value?.hasMore || matchingChannels.length) return null;
+          const searching = Boolean(keyword.value.trim());
+          if (!searching && tab.value !== "explore" && !subsCount.value && !previewChannel.value) {
+            return h("div", { class: "yly-feed-empty" }, [
+              h(EmptyState, { title: t("noSubscriptions"), text: t("noSubscriptionsHint") }),
+              h("div", { class: "yly-empty-actions" }, [
+                h(Button, { size: "small", variant: "primary", onClick: openSubscriptions }, () => t("importSubs")),
+                h(Button, { size: "small", onClick: () => selectTab("explore") }, () => t("explore")),
+              ]),
+            ]);
+          }
+          return h(EmptyState, { title: t(searching ? "emptySearch" : "emptyFeed") });
+        }
+        const getPlaylistItems = () => items;
+        return h("div", { class: "yly-tile-grid" }, items.map((item) => h(YlyVideoCard, {
+          key: videoKey(item), item, getPlaylistItems, isMobile: props.isMobile,
+        })));
+      }
+
+      function renderFooter(items) {
+        if (feed.value?.hasMore) {
+          return h("div", { ref: sentinel, class: "yly-page-footer" }, [
+            appendError.value ? h("span", { role: "alert" }, appendError.value) : null,
+            busy.value === "append" ? h(Loading) : h(Button, {
+              size: "small", variant: "text", disabled: Boolean(busy.value), onClick: () => loadFeed({ append: true }),
+            }, () => t(appendError.value ? "retry" : "loadMore")),
+          ]);
+        }
+        return items.length && !busy.value ? h("div", { class: "yly-page-footer" }, t("allLoaded")) : null;
+      }
+
+      return () => {
+        const options = TABS.map((value) => ({ value, label: t(value) }));
+        const items = feed.value?.items ?? [];
+        const matchingChannels = feed.value?.matchedChannels ?? [];
+        return h("div", { ref: root, class: ["yly-page-root", props.isMobile && "yly-page-mobile"] }, [
+          h("div", { class: "yly-toolbar" }, [
+            h("div", { class: "yly-filter-row" }, [
+              h("div", { class: "yly-filter-left" }, [
+                !props.isMobile ? h("span", { class: "yly-filter-label" }, t("channel")) : null,
+                pills(options, tab.value, t("channel"), selectTab),
+              ]),
+              h("div", { class: "yly-row-right" }, [renderSearch(), renderRefresh()]),
+            ]),
+            renderSubFilters(),
+          ]),
+          feed.value?.notice ? h("div", { class: "yly-notice", role: "status" }, translateNotice(feed.value.notice)) : null,
+          matchingChannels.length ? h("div", { class: "yly-matched-channels", onWheel: scrollPills },
+            matchingChannels.map((channel) => renderMatchedChannel(channel, openChannel))) : null,
+          renderFeed(items, matchingChannels),
+          renderFooter(items),
+        ]);
+      };
+    },
+  });
+
+  const homeLists = { row: [], more: [], search: [] };
+  let moreCursors = new Map();
+  let searchState = { keyword: "", pageSize: 0, cursors: new Map() };
+
+  function sectionCard(name, section) {
+    return defineComponent({
+      name,
+      props: { item: Object, isMobile: Boolean },
+      setup(props) {
+        return () => h(YlyVideoCard, {
+          item: props.item,
+          isMobile: props.isMobile,
+          getPlaylistItems: () => homeLists[section],
+        });
+      },
+    });
+  }
+
+  function sectionResult(result, items) {
+    return {
+      items,
+      hasMore: Boolean(result?.hasMore),
+      notice: result?.notice ? translateNotice(result.notice) : undefined,
+    };
+  }
+
+  return {
+    page: {
+      label: t("manifest.name"),
+      title: t("manifest.name"),
+      icon: "tv",
+      toolbarActions: computed(() => [{
+        label: subsCount.value > 0 ? t("manageSubs", { count: subsCount.value }) : t("importSubs"),
+        onClick: openSubscriptions,
+      }]),
+      component: YouTubePage,
+    },
+    homeSections: [{
+      id: "yt-updates",
+      label: t("homeUpdates"),
+      layout: "tile-row",
+      defaultOrder: 26,
+      itemKey: videoKey,
+      itemComponent: sectionCard("YlyHomeUpdatesCard", "row"),
+      async load({ signal } = {}) {
+        const result = await ctx.plugin.invoke("homeVideos", { limit: 12 });
+        const items = mergeVideos([], list(result?.items));
+        if (!signal?.aborted) homeLists.row = items;
+        return items;
+      },
+      morePage: {
+        title: t("homeUpdates"),
+        layout: "tile-grid",
+        pageSize: PAGE_SIZE,
+        itemKey: videoKey,
+        itemComponent: sectionCard("YlyMoreUpdatesCard", "more"),
+        emptyText: t("emptyFeed"),
+        async load({ page, pageSize, signal }) {
+          if (page === 1) moreCursors = new Map();
+          const cursors = moreCursors;
+          const result = await ctx.plugin.invoke("listFeed", {
+            tab: "updates", subFilter: "", keyword: "", page, pageSize, cursor: cursors.get(page) ?? "", forceRefresh: false,
+          });
+          const items = mergeVideos([], list(result?.items));
+          if (!signal?.aborted && moreCursors === cursors) {
+            if (result?.nextCursor) cursors.set(page + 1, result.nextCursor);
+            homeLists.more = page === 1 ? items : mergeVideos(homeLists.more, items);
+          }
+          return sectionResult(result, items);
+        },
+      },
+    }],
+    searchSections: [{
+      id: "yt-search",
+      label: t("searchSection"),
+      layout: "tile-grid",
+      order: 55,
+      showInAll: true,
+      pageSize: 20,
+      itemKey: videoKey,
+      itemComponent: sectionCard("YlySearchCard", "search"),
+      emptyText: t("emptySearch"),
+      async search({ keyword, page, pageSize, signal }) {
+        if (page === 1 || searchState.keyword !== keyword || searchState.pageSize !== pageSize) {
+          searchState = { keyword, pageSize, cursors: new Map() };
+        }
+        const state = searchState;
+        const result = await ctx.plugin.invoke("searchVideos", { keyword, page, pageSize, cursor: state.cursors.get(page) ?? "" });
+        const items = mergeVideos([], list(result?.items));
+        if (!signal?.aborted && state === searchState) {
+          if (result?.nextCursor) state.cursors.set(page + 1, result.nextCursor);
+          homeLists.search = page === 1 ? items : mergeVideos(homeLists.search, items);
+        }
+        return sectionResult(result, items);
+      },
+    }],
+    dispose() {
+      disposed = true;
+      subscriptionDialog?.close();
+      pageSnapshot = null;
+      disposeTranslations();
+    },
+  };
+}
+
+export default register;

@@ -63,6 +63,9 @@ const zh = {
   gaming: "游戏",
   news: "新闻",
   live: "直播",
+  slowtv: "实景慢直播",
+  teleport: "随机瞬移",
+  teleportEmpty: "当前没有在线的实景慢直播",
   searchPlaceholder: "搜索视频、频道、链接或 @handle",
   clearSearch: "清空搜索",
   refresh: "刷新",
@@ -209,6 +212,9 @@ const en = {
   gaming: "Gaming",
   news: "News",
   live: "Live",
+  slowtv: "Slow TV",
+  teleport: "Teleport",
+  teleportEmpty: "No live Slow TV streams are available right now",
   searchPlaceholder: "Search videos, channels, links, or @handle",
   clearSearch: "Clear search",
   refresh: "Refresh",
@@ -369,7 +375,7 @@ Object.assign(en, BACKEND_MESSAGES);
 
 const TABS = ["home", "updates", "channels", "library", "explore"];
 const LIBRARY_FILTERS = ["watchlater", "history", "liked"];
-const EXPLORE_FILTERS = ["music", "gaming", "news", "live"];
+const EXPLORE_FILTERS = ["music", "gaming", "news", "live", "slowtv"];
 const PAGE_SIZE = 24;
 const PLAYLIST_LIMIT = 30;
 const EPISODE_PAGE_SIZE = 50;
@@ -1322,6 +1328,8 @@ export function register(ctx) {
       const busy = ref(feed.value ? "" : "replace");
       const error = ref("");
       const appendError = ref("");
+      const teleporting = ref(false);
+      let lastTeleportId = "";
       let settings = {};
       let requestSeq = 0;
       let debounceTimer;
@@ -1669,6 +1677,34 @@ export function register(ctx) {
         ]);
       }
 
+      function showTeleport() {
+        return tab.value === "explore" && subFilter.value === "slowtv" && !keyword.value &&
+          !error.value && !appendError.value && !feed.value?.notice;
+      }
+
+      async function teleport() {
+        if (teleporting.value || busy.value === "replace" || !showTeleport()) return;
+        const items = feed.value?.items ?? [];
+        if (!items.length) {
+          ctx.ui.toast.error(t("teleportEmpty"));
+          return;
+        }
+        const live = items.filter((item) => item.isLive);
+        const candidates = live.length ? live : items;
+        const alternatives = candidates.filter((item) => videoKey(item) !== lastTeleportId);
+        const pool = alternatives.length ? alternatives : candidates;
+        const picked = pool[Math.floor(Math.random() * pool.length)];
+        teleporting.value = true;
+        try {
+          await playVideo(picked, { playlist: items.slice(0, PLAYLIST_LIMIT).map(playlistEntry) });
+          lastTeleportId = videoKey(picked);
+        } catch (err) {
+          ctx.ui.toast.error(message(err, "playFailed"));
+        } finally {
+          teleporting.value = false;
+        }
+      }
+
       function renderSubFilters() {
         if (tab.value === "updates" || tab.value === "home") return null;
         const options = tab.value === "library"
@@ -1694,7 +1730,7 @@ export function register(ctx) {
         const label = t(tab.value === "library" ? "playlistSection" : tab.value === "explore" ? "category" : "channel");
         const filters = options.map((option) => ({
           ...option,
-          label: tab.value === "explore" ? t(option.label) :
+          label: tab.value === "explore" ? t(option.value) :
             option.value === "all" || option.value === "" ? t("allSubscriptions") : option.label,
         }));
         return h("div", { class: ["yly-filter-row", "yly-subfilter-row"] }, [
@@ -1710,6 +1746,15 @@ export function register(ctx) {
                 "onUpdate:modelValue": selectSubFilter,
               })])
             : pills(filters, subFilter.value, label, selectSubFilter),
+          showTeleport() ? h("div", { class: ["yly-pills", "yly-action-pills", "yly-teleport-pills"] }, [
+            h("button", {
+              class: ["yly-pill", "yly-pill-action"],
+              type: "button",
+              disabled: teleporting.value || busy.value === "replace",
+              "aria-busy": teleporting.value,
+              onClick: teleport,
+            }, t("teleport")),
+          ]) : null,
         ]);
       }
 

@@ -15,6 +15,25 @@ const EXPLORE = [
     search: { query: "新闻 OR news today", params: "EgIIAw%3D%3D" } },
   { value: "live", label: "直播", channelId: "UC4R8DWoMoI7CAwX8_LjQHig",
     search: { query: "live 直播", params: "EgJAAQ%3D%3D" } },
+  { value: "slowtv", label: "实景慢直播", slowTv: true },
+];
+const SLOW_TV_SEARCH = { query: "4k live webcam earth japan train wildlife nature", params: "EgJAAQ%3D%3D" };
+const SLOW_TV_CACHE = "yt-slowtv:v1";
+// Resolving an @handle/live URL normally returns only the current video ID.
+const SLOW_TV_CHANNELS = [
+  { handle: "@NASA", scene: "太空", title: "NASA 国际空间站实时画面", channelId: "UCLA_DiR1FfKNvjuUpBHmylQ" },
+  { handle: "@afarTV", scene: "太空", title: "太空与发射场 24h 实景", channelId: "UCaG0IHN1RMOZ4-U3wDXAkwA" },
+  { handle: "@NamibiaCam", scene: "动物", title: "非洲纳米布沙漠野生动物水塘", channelId: "UC9X6gGKDv2yhMoofoeS7-Gg" },
+  { handle: "@MontereyBayAquarium", scene: "动物", title: "蒙特雷湾水族馆深海实景", channelId: "UCnM5iMGiKsZg-iOlIO2ZkdQ" },
+  { handle: "@ANNnewsCH", scene: "城市", title: "日本东京实时街头镜头", channelId: "UCGCZAYq5Xxojl_tSXcVJhiQ" },
+  { handle: "@EarthCam", scene: "城市", title: "纽约时代广场与全球地标实景", channelId: "UC6qrG3W8SMK0jior2olka3g" },
+  { handle: "@ILoveYouVenice", scene: "城市", title: "意大利威尼斯运河实时风景", channelId: "UCMpn1qLudF-zb4M4bqxLIbw" },
+  { handle: "@AirlineVideos", scene: "航空", title: "洛杉矶机场飞机起降实况", channelId: "UCZpB0MKAHs4k_TTpHllCLSQ" },
+  { handle: "@SeeJH", scene: "自然", title: "美国杰克逊霍尔雪山小镇", channelId: "UCEpDjqeFIGTqHwk-uULx72Q" },
+  { handle: "@VirtualRailfan", scene: "铁路", title: "全球实时铁路列车视角", channelId: "UCOIkT9bq-1N2BvrsBjhNlag" },
+  { handle: "@RailCowGirl", scene: "铁路", title: "挪威雪山火车司机第一视角", channelId: "UCj-Xm8j6WBgKY8OG7s9r2vQ" },
+  { handle: "@LofiGirl", scene: "氛围", title: "Lofi Girl 24h 专注电台", channelId: "UCSJ4gkVC6NrvII8umztf0Ow" },
+  { handle: "@ChillhopMusic", scene: "氛围", title: "Chillhop 舒缓音乐背景屏", channelId: "UCOxqgCwgOqC2lMqC5PYz_Dg" },
 ];
 const ALL_CHANNELS = { value: "all", label: "全部订阅" };
 const LIBRARY = [
@@ -528,7 +547,7 @@ function extract(raw, fallbackChannelId, playlistId, continuing, { allowPageChan
 }
 
 async function remotePage(path, body, input, channelId = "", playlistId = "", opts = {}) {
-  const { allowPageChannel = true, fallbackSearch, acct, fetchPage, revision } = opts;
+  const { allowPageChannel = true, fallbackSearch, acct, fetchPage, revision, deferFallback = false } = opts;
   const scopeParts = [path, body, allowPageChannel];
   if (fallbackSearch) scopeParts.push(fallbackSearch);
   if (acct) scopeParts.push(accountScope(acct), revision);
@@ -555,7 +574,7 @@ async function remotePage(path, body, input, channelId = "", playlistId = "", op
     const requestBody = priorToken ? { continuation: priorToken } : useSearch ? fallbackSearch : body;
     let result;
     try {
-      result = fetchPage ? await fetchPage(requestBody) :
+      result = fetchPage ? await fetchPage(requestBody, requestPath) :
         extract(await inner(requestPath, requestBody, WEB, acct), channelId, playlistId, Boolean(priorToken), { allowPageChannel });
     } catch (error) {
       if (!useSearch || items.length <= skip) throw error;
@@ -576,6 +595,11 @@ async function remotePage(path, body, input, channelId = "", playlistId = "", op
     title ||= result.title;
     token = result.token === priorToken ? "" : result.token;
     pending = Boolean(token || (fallbackSearch && !searching));
+    if (deferFallback && !checkpoint && !searching && !token && items.length) {
+      // Return a short first page without waiting for search. Align numbered requests with it too.
+      if (!skip) break;
+      skip -= Math.max(0, size - items.length);
+    }
   }
   if (skip > items.length && pending) skip = items.length;
   const remaining = items.slice(skip + size);
@@ -691,7 +715,7 @@ function progress(videoId) {
   return kvGet("progress:v1:" + videoId, { progressSec: 0, completed: false });
 }
 
-function enrich(result, local) {
+function enrich(result, local, { preserveLiveMetadata = false } = {}) {
   const subs = new Map(local.map(item => [item.channelId, item]));
   const decorate = item => {
     const saved = subs.get(item.channelId);
@@ -704,8 +728,12 @@ function enrich(result, local) {
     ...result,
     items: result.items.map(item => {
       const { progressSec, completed, durationSec } = progress(item.videoId);
+      const channel = decorate(item.channel);
+      if (preserveLiveMetadata && item.isLive) {
+        return { ...item, progressSec, completed, channel: { ...channel, name: item.channel.name, handle: item.channel.handle } };
+      }
       return { ...item, duration: item.duration || durationSec || 0,
-        durationText: item.durationText || timeText(durationSec), progressSec, completed, channel: decorate(item.channel) };
+        durationText: item.durationText || timeText(durationSec), progressSec, completed, channel };
     }),
     ...(result.matchedChannels ? { matchedChannels: result.matchedChannels.map(decorate) } : {}),
   };
@@ -811,6 +839,46 @@ function resolveRequest(handle) {
 
 function resolvedChannel(raw) {
   return id(raw.endpoint?.browseEndpoint?.browseId || find(raw.endpoint, "browseEndpoint")?.browseId, CHANNEL_ID);
+}
+
+async function slowTvItems(forceRefresh) {
+  const cached = forceRefresh ? null : kvGet(SLOW_TV_CACHE);
+  if (cached) return cached;
+  const items = [];
+  for (let offset = 0; offset < SLOW_TV_CHANNELS.length; offset += 8) {
+    const group = SLOW_TV_CHANNELS.slice(offset, offset + 8);
+    const responses = await batch(group.map(({ handle }) =>
+      apiRequest("navigation/resolve_url", { url: YOUTUBE + "/" + handle + "/live" })));
+    for (const [index, { handle, scene, title, channelId }] of group.entries()) {
+      if (!responses[index]?.ok) continue;
+      try {
+        const raw = await responses[index].json();
+        const watch = find(raw?.endpoint, "watchEndpoint");
+        const videoId = id(watch?.videoId, VIDEO_ID);
+        if (!videoId || raw.error) continue;
+        const channel = channelCard({ channelId: id(watch.channelId, CHANNEL_ID) || channelId,
+          name: scene + " · " + handle, handle });
+        items.push(videoCard({ videoId, title, channel, isLive: true, publishedText: scene }));
+      } catch {
+        // An unavailable channel should never stop the rest of the batch.
+      }
+    }
+  }
+  kvSet(SLOW_TV_CACHE, items, 300);
+  return items;
+}
+
+function slowTvPage(input) {
+  return remotePage("slowtv", {}, input, "", "", {
+    allowPageChannel: false, fallbackSearch: SLOW_TV_SEARCH, deferFallback: true,
+    async fetchPage(body, path) {
+      if (path === "slowtv") {
+        return { items: await slowTvItems(input.forceRefresh), matchedChannels: [], token: "" };
+      }
+      const result = extract(await inner("search", body), "", "", Boolean(body.continuation), { allowPageChannel: false });
+      return { ...result, items: result.items.filter(item => item.isLive), matchedChannels: [] };
+    },
+  });
 }
 
 async function resolveHandle(handle) {
@@ -1874,6 +1942,7 @@ const actions = {
       matchedChannels: [], subsCount: local.length, hasMore: false, nextCursor: "", notice: "", loggedIn: Boolean(acct),
     };
     const keyword = String(input.keyword || "").trim();
+    const slowTv = tab === "explore" && category.slowTv && !keyword;
     let channelsNotice = "";
     if (tab === "channels" && acct && !keyword) {
       try {
@@ -1908,7 +1977,7 @@ const actions = {
       let data;
       if (keyword) data = await keywordFeed(keyword, input);
       else if (tab === "explore") {
-        data = await remotePage("browse", { browseId: category.channelId }, input, "", "",
+        data = slowTv ? await slowTvPage(input) : await remotePage("browse", { browseId: category.channelId }, input, "", "",
           { allowPageChannel: false, fallbackSearch: category.search });
         data.matchedChannels = [];
       } else if (tab === "home") {
@@ -1944,7 +2013,7 @@ const actions = {
     }
     if (channelsNotice) result.notice = [channelsNotice, result.notice].filter(Boolean).join("。");
     delete result.title;
-    return enrich(result, channels);
+    return enrich(result, channels, { preserveLiveMetadata: slowTv });
   },
 
   async searchVideos(input = {}) {

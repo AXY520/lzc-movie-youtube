@@ -187,6 +187,7 @@ const categories = [
   { value: "gaming", label: "游戏" },
   { value: "news", label: "新闻" },
   { value: "live", label: "直播" },
+  { value: "slowtv", label: "实景慢直播" },
 ];
 const libraryFilters = [
   { value: "watchlater", label: "稍后观看" },
@@ -378,10 +379,10 @@ test("channel pills switch feed tabs and the mobile subfilter folds only when th
     assert.equal(extension.requests("listFeed").at(-1).subFilter, value);
   }
   await button(page.render(), "探索发现").props.onClick();
-  const filters = byClass(page.render(), "yly-subfilter-row");
-  assert.deepEqual(nodes(filters).filter((node) => node.type === "button").map(text), ["音乐", "游戏", "新闻", "直播"]);
-  assert.equal(button(filters, "音乐").props["aria-pressed"], true);
-  await button(filters, "直播").props.onClick();
+  const exploreSelect = component(byClass(page.render(), "yly-subfilter-row"), "Select");
+  assert.deepEqual(exploreSelect.props.options, categories);
+  assert.equal(exploreSelect.props.modelValue, "music");
+  await exploreSelect.props["onUpdate:modelValue"]("live");
   assert.equal(extension.requests("listFeed").at(-1).subFilter, "live");
   await button(page.render(), "订阅更新").props.onClick();
   assert.equal(byClass(page.render(), "yly-subfilter-row"), undefined);
@@ -797,6 +798,83 @@ test("all Explore categories pass continuation cursors through infinite scroll",
     assert.deepEqual([tab, subFilter, number, cursor], ["explore", value, 2, value + "-next"]);
     assert.equal(cardNodes(page.render()).length, 2);
   }
+});
+
+test("Teleport appears only in unfiltered Slow TV and plays a random live card with the first 30 queue entries", async (t) => {
+  const dom = useDom(t);
+  const items = Array.from({ length: 32 }, (_, index) => ({ ...video(index + 1), isLive: [1, 2, 31].includes(index) }));
+  let roll = 0.4;
+  t.mock.method(Math, "random", () => roll);
+  const extension = host(t, { settings: { defaultTab: "explore" }, actions: {
+    listFeed: ({ tab, subFilter, keyword, page }) => {
+      if (tab !== "explore") return feed({ activeSubFilter: "all" });
+      const activeSubFilter = subFilter || "music";
+      const slowTv = activeSubFilter === "slowtv" && !keyword;
+      return feed({
+        subFilters: categories, activeSubFilter,
+        items: slowTv ? page === 1 ? items.slice(0, 24) : items.slice(24) : [video(1)],
+        hasMore: slowTv && page === 1, nextCursor: slowTv && page === 1 ? "slow-next" : "",
+      });
+    },
+    preparePlay: ({ videoId, playlist }) => ({ ok: true, startIndex: playlist.findIndex(item => item.videoId === videoId),
+      items: playlist.map(item => ({ ...item, url: "/master/" + item.videoId })) }),
+  } });
+  const page = mountPage(t, extension, dom);
+  await page.mounted;
+  const teleport = () => byClass(page.render(), "yly-teleport-pills");
+  for (const { label } of categories.slice(0, -1)) {
+    await button(page.render(), label).props.onClick();
+    assert.equal(teleport(), undefined);
+  }
+  await button(page.render(), "实景慢直播").props.onClick();
+  await dialogButton(page.render(), "加载更多").props.onClick();
+  const action = () => button(teleport(), "随机瞬移");
+  assert.ok(hasClass(action(), "yly-pill"));
+  await action().props.onClick();
+  roll = 0;
+  await action().props.onClick();
+  await action().props.onClick();
+  assert.deepEqual(extension.requests("preparePlay"), [items[2], items[1], items[2]].map(item => ({
+    videoId: item.videoId, playlist: items.slice(0, 30).map(playlistEntry),
+  })));
+  assert.deepEqual(extension.playback.map(({ startIndex }) => startIndex), [2, 1, 2]);
+  assert.equal(extension.playback[0].items.length, 30);
+  assert.equal(extension.playback[0].items[2].isLive, true);
+
+  await submit(page, "tokyo");
+  assert.equal(teleport(), undefined);
+  await byClass(page.render(), "yly-search-clear").props.onClick();
+  assert.ok(teleport());
+  for (const label of ["推荐首页", "订阅更新", "订阅频道", "我的片单"]) {
+    await button(page.render(), label).props.onClick();
+    assert.equal(teleport(), undefined);
+  }
+});
+
+test("mobile Slow TV keeps Teleport beside the category Select and handles empty or failed feeds", async (t) => {
+  const dom = useDom(t);
+  let error = false;
+  const extension = host(t, { lang: "en", settings: { defaultTab: "explore" }, actions: {
+    listFeed: ({ subFilter }) => {
+      if (subFilter === "slowtv" && error) throw new Error("Unavailable");
+      return feed({ subFilters: categories, activeSubFilter: subFilter || "music", items: [] });
+    },
+  } });
+  const page = mountPage(t, extension, dom, true);
+  await page.mounted;
+  const row = () => byClass(page.render(), "yly-subfilter-row");
+  const select = () => component(row(), "Select");
+  assert.deepEqual(select().props.options.map(({ label }) => label), ["Music", "Gaming", "News", "Live", "Slow TV"]);
+  assert.equal(byClass(row(), "yly-teleport-pills"), undefined);
+  await select().props["onUpdate:modelValue"]("slowtv");
+  assert.equal(select().props.modelValue, "slowtv");
+  await button(row(), "Teleport").props.onClick();
+  assert.deepEqual(extension.errors, ["No live Slow TV streams are available right now"]);
+  assert.deepEqual(extension.requests("preparePlay"), []);
+  await select().props["onUpdate:modelValue"]("live");
+  error = true;
+  await select().props["onUpdate:modelValue"]("slowtv");
+  assert.equal(byClass(row(), "yly-teleport-pills"), undefined);
 });
 
 test("the subscription manager imports pasted Takeout CSV and local OPML, reloads, unsubscribes and opens channel uploads", async (t) => {

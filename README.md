@@ -1,13 +1,13 @@
 # YouTube 订阅
 
-懒猫影视 v2 插件，版本 **1.0.3**，需要懒猫影视 **1.0.8** 或更新版本。微服需能访问 YouTube 和 Google 视频 CDN。访客可以探索和搜索公开内容，也可以导入自己的 YouTube 网站 Cookie，启用个性化推荐、官方订阅和片单。播放可用性取决于片源、地区和微服网络。
+懒猫影视 v2 插件，版本 **1.0.4**，需要懒猫影视 **1.0.8** 或更新版本。微服需能访问 YouTube 和 Google 视频 CDN。访客可以探索和搜索公开内容，也可以导入自己的 YouTube 网站 Cookie，启用个性化推荐、官方订阅和片单。播放可用性取决于片源、地区和微服网络。
 
 ## 安装
 
 将项目中的四个运行文件放在 ZIP 根目录，然后在懒猫影视的「插件管理 → 安装插件」中上传。
 
 ```sh
-zip /tmp/lzc-movie-youtube-v1.0.3.zip plugin.json backend.js frontend.mjs style.css
+zip /tmp/lzc-movie-youtube-v1.0.4.zip plugin.json backend.js frontend.mjs style.css
 ```
 
 ## 浏览频道
@@ -18,9 +18,15 @@ zip /tmp/lzc-movie-youtube-v1.0.3.zip plugin.json backend.js frontend.mjs style.
 | 订阅更新 | 登录后优先显示官方订阅时间线。访客和官方时间线请求失败时使用本地 RSS |
 | 订阅频道 | 合并官方和本地订阅，可查看全部订阅或单频道投稿并继续翻页 |
 | 我的片单 | 登录后可查看稍后观看、观看历史和赞过的视频，并从稍后观看移除视频 |
-| 探索发现 | 提供音乐、游戏、新闻和直播。专题内容刷完后接续该分类的搜索结果，并按视频去重 |
+| 探索发现 | 提供音乐、游戏、新闻、直播和实景慢直播。专题内容刷完后接续该分类的搜索结果，并按视频去重 |
 
 订阅更新仍是默认页面。官方订阅频道列表缓存 10 分钟，本地 RSS 的成功结果按频道缓存 5 分钟。手动刷新可重新拉取数据。开启影视首页的 YouTube 更新栏目后，栏目也优先使用官方订阅时间线。
+
+### 实景慢直播
+
+在「探索发现 → 实景慢直播」可以浏览太空、动物、城市、航空、自然、铁路和氛围直播。插件通过 13 个精选频道的 `/live` 入口查找当前直播，自动跳过暂未开播或无法解析的频道。结果缓存 5 分钟，手动刷新会重新查询。看完精选后继续下拉，即可浏览去重后的更多 YouTube 实景直播。
+
+点击「随机瞬移」会从已加载的直播中随机开播，并尽量避开上一次选中的直播。播放器同时载入列表前 30 条，可以用「下一集」切换场景。移动端从分类下拉菜单进入「实景慢直播」。
 
 ## 登录 YouTube
 
@@ -61,10 +67,10 @@ zip /tmp/lzc-movie-youtube-v1.0.3.zip plugin.json backend.js frontend.mjs style.
 在仓库根目录运行：
 
 ```sh
-node --check backend.js && node tests/backend.test.mjs
+node --check backend.js && node --check frontend.mjs && node tests/backend.test.mjs && node tests/frontend.test.mjs
 ```
 
-测试用独立 Node VM 模拟每次 QuickJS 调用、用户隔离存储和宿主缓存，并使用模拟凭证覆盖登录、订阅和片单操作。默认还会访问 YouTube，验证游戏专题有真实视频并能接续搜索翻页，同时覆盖音乐、MKBHD 频道翻页和 RSS、直播 HLS，以及 Google CDN 的真实 `sidx` 到 WebVTT 字幕链路。线上点播样本 `jNQXAC9IVRw` 仅请求流信息、索引和字幕。离线运行可用：
+测试用独立 Node VM 模拟每次 QuickJS 调用、用户隔离存储和宿主缓存，并使用模拟凭证覆盖登录、订阅和片单操作。前端测试覆盖分类切换、随机瞬移和原生播放队列。默认还会访问 YouTube，验证游戏专题翻页、音乐、MKBHD 频道翻页和 RSS、多路实景慢直播与 ANDROID HLS，以及 Google CDN 的真实 `sidx` 到 WebVTT 字幕链路。线上点播样本 `jNQXAC9IVRw` 仅请求流信息、索引和字幕。离线运行可用：
 
 ```sh
 YOUTUBE_SKIP_LIVE=1 node tests/backend.test.mjs

@@ -104,6 +104,10 @@
   flex-shrink: 0;
 }
 
+.yly-teleport-pills {
+  margin-inline-start: auto;
+}
+
 .yly-pill-action {
   box-sizing: border-box;
   width: 86px;

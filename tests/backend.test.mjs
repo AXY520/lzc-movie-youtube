@@ -181,7 +181,7 @@ function manifestUris(result, tag = "") {
 test("manifest declares the v2 frontend, permissions, signed routes, and secret settings", () => {
   assert.deepEqual(Object.fromEntries(["apiVersion", "id", "name", "version", "minAppVersion", "author", "repository"]
     .map(key => [key, manifest[key]])), {
-    apiVersion: "2.0", id: "lzc-movie-youtube", name: "YouTube 订阅", version: "1.0.3",
+    apiVersion: "2.0", id: "lzc-movie-youtube", name: "YouTube 订阅", version: "1.0.4",
     minAppVersion: "1.0.8", author: "AXY520", repository: "https://github.com/AXY520/lzc-movie-youtube",
   });
   assert.deepEqual(manifest.runtime, { backend: "backend.js", frontend: { entry: "frontend.mjs", style: "style.css" } });
@@ -191,6 +191,7 @@ test("manifest declares the v2 frontend, permissions, signed routes, and secret 
     { route: "img", auth: "user", cache: { scope: "user", ttlSec: 86400 } },
   ]);
   assert.match(manifest.description, /CSV\/OPML.*4K.*AI/);
+  assert.match(manifest.description, /实景慢直播/);
   assert.match(manifest.uninstall.dataDescription.zh, /YouTube 账号登录凭证/);
   assert.match(manifest.uninstall.dataDescription.en, /YouTube account credentials/);
   assert.ok(!manifest.settings.some(entry => entry.key === "youtubeCookie"));
@@ -442,6 +443,114 @@ test("explore parses game video cards and continues from static topic videos int
   assert.equal(fourth.nextCursor, "");
   const spanning = await sandbox.action("listFeed", { ...input, pageSize: 4 });
   assert.deepEqual(spanning.items.map(item => item.videoId), [VIDEO, SECOND, THIRD, FOURTH]);
+});
+
+test("Slow TV resolves two batches of handles, skips unavailable streams and caches for five minutes", async () => {
+  const handles = ["@NASA", "@afarTV", "@NamibiaCam", "@MontereyBayAquarium", "@ANNnewsCH", "@EarthCam", "@ILoveYouVenice",
+    "@AirlineVideos", "@SeeJH", "@VirtualRailfan", "@RailCowGirl", "@LofiGirl", "@ChillhopMusic"];
+  let nasa = VIDEO;
+  const sandbox = createSandbox((url, options) => {
+    assert.match(url, /\/navigation\/resolve_url\?/);
+    assert.equal(options.headers.Cookie, undefined);
+    const handle = new URL(requestBody(options).url).pathname.split("/")[1];
+    if (handle === "@NASA") return json({ endpoint: { watchEndpoint: { videoId: nasa } } });
+    if (handle === "@NamibiaCam") throw new Error("network failed");
+    if (handle === "@MontereyBayAquarium") return new Response("invalid JSON");
+    if (handle === "@ANNnewsCH") return json({}, 503);
+    if (handle === "@VirtualRailfan") return json({ endpoint: { watchEndpoint: { videoId: SECOND, channelId: CHANNEL } } });
+    return json({ endpoint: { browseEndpoint: { browseId: CHANNEL } } });
+  });
+  const input = { tab: "explore", subFilter: "slowtv" };
+  await sandbox.action("toggleSubscription", { channelId: "UCLA_DiR1FfKNvjuUpBHmylQ", name: "NASATV" });
+  await sandbox.action("reportProgress", { videoId: VIDEO, positionSec: 25, durationSec: 90 });
+  const first = await sandbox.action("listFeed", input);
+  assert.equal(first.notice, "");
+  assert.deepEqual(first.matchedChannels, []);
+  assert.equal(first.activeSubFilter, "slowtv");
+  assert.deepEqual(first.subFilters.map(({ label }) => label), ["音乐", "游戏", "新闻", "直播", "实景慢直播"]);
+  assert.deepEqual(sandbox.requests.map(request => requestBody(request).url),
+    handles.map(handle => `https://www.youtube.com/${handle}/live`));
+  assert.deepEqual(sandbox.batches, [{ size: 8, maxInFlight: 8 }, { size: 5, maxInFlight: 5 }]);
+  assert.deepEqual(first.items.map(({ videoId }) => videoId), [VIDEO, SECOND]);
+  assert.ok(first.hasMore && first.nextCursor);
+  for (const item of first.items) {
+    assert.equal(item.id, "yt:" + item.videoId);
+    assert.equal(item.isLive, true);
+    assert.equal(item.duration, 0);
+    assert.equal(item.durationText, "");
+    assert.equal(item.cover, `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`);
+  }
+  assert.equal(first.items[0].title, "NASA 国际空间站实时画面");
+  assert.equal(first.items[0].publishedText, "太空");
+  assert.equal(first.items[0].channelId, "UCLA_DiR1FfKNvjuUpBHmylQ");
+  assert.equal(first.items[0].channel.name, "太空 · @NASA");
+  assert.equal(first.items[0].channel.subscribed, true);
+  assert.equal(first.items[1].channel.channelId, CHANNEL);
+  assert.equal(first.items[1].channel.name, "铁路 · @VirtualRailfan");
+  assert.equal(first.items[1].channel.handle, "@VirtualRailfan");
+
+  nasa = THIRD;
+  sandbox.advance(299999);
+  assert.equal((await sandbox.action("listFeed", input)).items[0].videoId, VIDEO);
+  assert.equal(sandbox.requests.length, 13);
+  sandbox.advance(1);
+  assert.equal((await sandbox.action("listFeed", input)).items[0].videoId, THIRD);
+  assert.equal(sandbox.requests.length, 26);
+  nasa = FOURTH;
+  assert.equal((await sandbox.action("listFeed", { ...input, forceRefresh: true })).items[0].videoId, FOURTH);
+  assert.equal((await sandbox.action("listFeed", input)).items[0].videoId, FOURTH);
+  assert.equal(sandbox.requests.length, 39);
+});
+
+test("Slow TV continues into live search after curated streams, preserving pagination order and deduplication", async () => {
+  const live = videoId => ({ videoRenderer: { ...mockVideo(videoId), isLive: true } });
+  const continuations = [];
+  let online = true;
+  const sandbox = createSandbox((url, options) => {
+    const body = requestBody(options);
+    if (url.includes("/navigation/resolve_url?")) {
+      if (!online) return json({ endpoint: { browseEndpoint: { browseId: CHANNEL } } });
+      const videoId = body.url.endsWith("/@NASA/live") ? VIDEO : body.url.endsWith("/@EarthCam/live") ? SECOND : "";
+      return json({ endpoint: { watchEndpoint: { videoId } } });
+    }
+    assert.match(url, /\/search\?/);
+    continuations.push(body.continuation ?? "");
+    if (body.continuation) {
+      assert.equal(body.continuation, "slow-search-2");
+      return json({ onResponseReceivedCommands: [{ appendContinuationItemsAction: { continuationItems: [
+        live(SECOND), live(THIRD), live(FOURTH),
+      ] } }] });
+    }
+    assert.equal(body.query, "4k live webcam earth japan train wildlife nature");
+    assert.equal(body.params, "EgJAAQ%3D%3D");
+    return json({ contents: [live(VIDEO), { videoRenderer: mockVideo(FOURTH) }, live(THIRD),
+      { channelRenderer: { channelId: CHANNEL } }, next("slow-search-2")] });
+  });
+  const input = { tab: "explore", subFilter: "slowtv", pageSize: 1 };
+  const results = [await sandbox.action("listFeed", input)];
+  for (let page = 2; page <= 4; page++) {
+    const previous = results.at(-1);
+    assert.ok(previous.hasMore && previous.nextCursor.startsWith("yt:"));
+    if (page <= 3) assert.deepEqual(continuations, []);
+    results.push(await sandbox.action("listFeed", { ...input, page, cursor: previous.nextCursor }));
+  }
+  assert.deepEqual(results.flatMap(({ items }) => items.map(({ videoId }) => videoId)), [VIDEO, SECOND, THIRD, FOURTH]);
+  assert.deepEqual(continuations, ["", "slow-search-2"]);
+  for (const result of results) {
+    assert.deepEqual(result.matchedChannels, []);
+    assert.equal(result.items[0].isLive, true);
+  }
+  assert.equal(results.at(-1).hasMore, false);
+  assert.equal(results.at(-1).nextCursor, "");
+  const firstDefault = await sandbox.action("listFeed", { ...input, pageSize: 24 });
+  assert.deepEqual(firstDefault.items.map(item => item.videoId), [VIDEO, SECOND]);
+  assert.deepEqual(continuations, ["", "slow-search-2"]);
+  const numbered = await sandbox.action("listFeed", { ...input, page: 2, pageSize: 24 });
+  assert.deepEqual(numbered.items.map(item => item.videoId), [THIRD, FOURTH]);
+  online = false;
+  const fallback = await sandbox.action("listFeed", { ...input, pageSize: 24, forceRefresh: true });
+  assert.deepEqual(fallback.items.map(item => item.videoId), [VIDEO, THIRD, SECOND, FOURTH]);
+  assert.equal(fallback.hasMore, false);
 });
 
 test("mixed RFC4180 CSV, OPML and plain channel imports deduplicate across VM instances", async () => {
@@ -1176,7 +1285,7 @@ test("live YouTube explores categories, proxies real thumbnails and searches vid
   const explore = await sandbox.action("listFeed", { tab: "explore", subFilter: "music", pageSize: 8 });
   assert.equal(explore.activeSubFilter, "music");
   assert.deepEqual(explore.matchedChannels, []);
-  assert.deepEqual(explore.subFilters.map(filter => filter.value), ["music", "gaming", "news", "live"]);
+  assert.deepEqual(explore.subFilters.map(filter => filter.value), ["music", "gaming", "news", "live", "slowtv"]);
   assert.ok(explore.items.length > 0, explore.notice || "YouTube's Music category had no video metadata");
   assert.ok(explore.items.every(item => item.channel.name && item.channel.name !== "音乐"),
     "Music explore videos should use real creator names, not the topic channel name");
@@ -1271,4 +1380,35 @@ test("live YouTube plays live broadcasts via ANDROID HLS with highest preferred 
   assert.equal(segRes.status, 200);
   const bytes = await segRes.arrayBuffer();
   assert.ok(bytes.byteLength > 1024, "Live segment should contain real media bytes");
+});
+
+test("live YouTube resolves multiple Slow TV streams and serves an ANDROID HLS master", liveOptions, async () => {
+  const sandbox = createSandbox(fetch);
+  const result = await sandbox.action("listFeed", { tab: "explore", subFilter: "slowtv" });
+  assert.equal(result.activeSubFilter, "slowtv");
+  assert.deepEqual(result.matchedChannels, []);
+  assert.ok(result.items.length > 1, result.notice || "Slow TV returned fewer than two live streams");
+  assert.ok(result.items.every(item => item.isLive && /^[A-Za-z0-9_-]{11}$/.test(item.videoId) && item.channel.handle.startsWith("@")));
+  assert.ok(new Set(result.items.map(item => item.publishedText)).size > 1);
+  assert.deepEqual(sandbox.requests.map(request => new URL(request.url).pathname),
+    Array(13).fill("/youtubei/v1/navigation/resolve_url"));
+
+  const failures = [];
+  for (const item of result.items.filter(item => item.publishedText !== "氛围").slice(0, 5)) {
+    const from = sandbox.requests.length;
+    const play = await sandbox.action("preparePlay", { videoId: item.videoId });
+    if (play.ok && play.streamType === "hls" && play.items[0]?.isLive) {
+      const master = await sandbox.route(play.items[0].url);
+      const requests = sandbox.requests.slice(from);
+      const androidPlayer = requests.some(request => request.url.includes("/player?") &&
+        requestBody(request).context.client.clientName === "ANDROID");
+      const androidMaster = requests.some(request => new URL(request.url).hostname.endsWith(".googlevideo.com") &&
+        request.headers?.["User-Agent"]?.startsWith("com.google.android.youtube/"));
+      if (androidPlayer && androidMaster && master.status === 200 && /^#EXTM3U/.test(master.body) && manifestUris(master).length) return;
+      failures.push(`${item.channel.handle} returned HTTP ${master.status} for the HLS master`);
+    } else {
+      failures.push(`${item.channel.handle}: ${play.notice || play.error || "No live HLS stream"}`);
+    }
+  }
+  assert.fail("No Slow TV stream produced an ANDROID HLS master. " + failures.join("; "));
 });

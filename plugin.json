@@ -2,7 +2,7 @@
   "apiVersion": "2.0",
   "id": "lzc-movie-youtube",
   "name": "YouTube 订阅",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "minAppVersion": "1.0.8",
   "author": "AXY520",
   "description": "订阅与浏览 YouTube 频道更新、探索热门与播放列表，支持链接直达、CSV/OPML 批量导入、4K 高画质原生播放、多音轨与可选 AI 双语字幕",
@@ -19,7 +19,8 @@
       { "route": "seg", "auth": "signed" },
       { "route": "sub", "auth": "signed" },
       { "route": "vtt", "auth": "signed" },
-      { "route": "stream", "auth": "signed" }
+      { "route": "stream", "auth": "signed" },
+      { "route": "img", "auth": "user", "cache": { "scope": "user", "ttlSec": 86400 } }
     ]
   },
   "uninstall": {

@@ -232,13 +232,14 @@ function host(t, { settings = {}, lang = "zh", actions = {}, proxy = true } = {}
         assert.ok(run, "Unexpected action " + action);
         return run(payload);
       },
+      ...(proxy ? {
+        getServeUrl(route, query = {}) {
+          proxied.push({ route, query });
+          const params = new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)]));
+          return `/api/plugins/lzc-movie-youtube/serve/${route}?${params.toString()}`;
+        },
+      } : {}),
     },
-    ...(proxy ? { media: {
-      getImageProxyUrl(url) {
-        proxied.push(url);
-        return "/image?url=" + encodeURIComponent(url);
-      },
-    } } : {}),
     player: { async playCustomStream(request) { playback.push(request); } },
     ui: {
       components,
@@ -394,7 +395,7 @@ test("search debounces 280 ms, handles composition and Enter, and switches a mat
 
   const matched = () => byClass(page.render(), "yly-matched-channels");
   assert.match(text(matched()), /星球相机.*@planetcam.*12\.3K/);
-  assert.equal(byClass(matched(), "yly-channel-avatar").props.src, "/image?url=" + encodeURIComponent(channel.avatar));
+  assert.equal(byClass(matched(), "yly-channel-avatar").props.src, "/api/plugins/lzc-movie-youtube/serve/img?url=" + encodeURIComponent(channel.avatar));
   await button(matched(), "订阅").props.onClick();
   await waitForRender();
   assert.deepEqual(extension.requests("toggleSubscription"), [channel]);
@@ -696,7 +697,7 @@ test("cards proxy covers and pass absolute playback URLs, 30 entries, and live p
   await dialogButton(page.render(), "加载更多").props.onClick();
   const render = cardRender(cardNodes(page.render())[30]);
   const tile = () => component(render(), "TileCard");
-  assert.equal(tile().props.imageUrl, "/image?url=" + encodeURIComponent(selected.cover));
+  assert.equal(tile().props.imageUrl, "/api/plugins/lzc-movie-youtube/serve/img?url=" + encodeURIComponent(selected.cover));
   assert.equal(tile().props.imageFit, "cover");
   assert.equal(tile().props.playable, true);
   assert.equal(tile().props.meta, "12:35");
@@ -711,7 +712,7 @@ test("cards proxy covers and pass absolute playback URLs, 30 entries, and live p
     { id: "prior", title: items[0].title, url: "https://movie.example/stream/prior", logo: "https://movie.example/image/prior", isLive: true, startTime: undefined, duration: undefined },
     {
       id: "selected", title: selected.title, url: "https://movie.example/plugins/youtube/master?sig=1",
-      logo: "https://movie.example/image?url=https%3A%2F%2Fimg.example%2Fselected",
+      logo: "https://img.example/selected",
       isLive: false, startTime: 20, duration: 100,
     },
   ]);
@@ -750,8 +751,8 @@ test("details proxy artwork, select an episode and send quality, codec, language
   const render = await mountDialog(t, entry);
   assert.deepEqual(extension.requests("inspectVideo"), [{ videoId: main.videoId, playlistId: "PLsky" }]);
   assert.match(text(render()), /AI 双语字幕已启用.*望远镜拍摄记录.*星空教程/);
-  assert.equal(byClass(render(), "yly-video-thumb").props.src, "/image?url=" + encodeURIComponent(main.cover));
-  assert.equal(byClass(render(), "yly-channel-avatar").props.src, "/image?url=" + encodeURIComponent(channel.avatar));
+  assert.equal(byClass(render(), "yly-video-thumb").props.src, "/api/plugins/lzc-movie-youtube/serve/img?url=" + encodeURIComponent(main.cover));
+  assert.equal(byClass(render(), "yly-channel-avatar").props.src, "/api/plugins/lzc-movie-youtube/serve/img?url=" + encodeURIComponent(channel.avatar));
   await button(render(), "订阅").props.onClick();
   assert.equal(button(render(), "已订阅").props["aria-pressed"], true);
 

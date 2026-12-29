@@ -32,6 +32,8 @@ const PLAY_CLIENTS = [
 const PLAYER_TTL = 900;
 const SIGN_TTL = 12 * 3600;
 const PROXY_TTL = 300;
+const IMG_TTL = 86400;
+const IMAGE_HOST = /^(?:i[0-9]?\.ytimg\.com|img\.youtube\.com|yt[0-9]\.googleusercontent\.com|yt[0-9]\.ggpht\.com|lh[0-9]\.googleusercontent\.com)$/i;
 const VTT_TYPE = "text/vtt; charset=utf-8";
 const AI_TARGETS = { "zh-CN": "简体中文", "zh-TW": "繁體中文", en: "English" };
 const MEDIA_RENDERERS = new Set(["videoRenderer", "gridVideoRenderer", "playlistVideoRenderer", "compactVideoRenderer"]);
@@ -233,10 +235,23 @@ function rendererCard(row, channel, playlistId, lockup) {
     cover = image(thumb?.image);
     const rows = meta?.metadata?.contentMetadataViewModel?.metadataRows || meta?.metadataRows || [];
     const parts = rows.flatMap(entry => entry.metadataParts || []);
+    const avatarEndpoint = find(meta?.image, "browseEndpoint");
+    const avatar = image(meta?.image?.decoratedAvatarViewModel?.avatar?.avatarViewModel?.image || meta?.image);
     const byline = parts.find(part => find(part, "browseEndpoint")?.browseId?.startsWith("UC"));
-    if (byline) owner = channelCard({ navigationEndpoint: { browseEndpoint: find(byline, "browseEndpoint") },
-      name: text(byline.text) });
     const info = parts.map(part => text(part.text)).filter(Boolean);
+    const isMetaStat = value => /观看|觀看|views?|前|ago|yesterday|today|直播|live|watching|首播|premiere/i.test(value);
+    const authorText = rows.length > 1
+      ? (rows[0].metadataParts || []).map(part => text(part.text)).find(value => value && !isMetaStat(value)) || ""
+      : info.find(value => !isMetaStat(value)) || "";
+    if (byline) {
+      owner = channelCard({ navigationEndpoint: { browseEndpoint: find(byline, "browseEndpoint") },
+        name: text(byline.text), avatar });
+    } else if (authorText) {
+      owner = channelCard({
+        ...(avatarEndpoint?.browseId?.startsWith("UC") ? { navigationEndpoint: { browseEndpoint: avatarEndpoint } } : {}),
+        name: authorText, avatar,
+      });
+    }
     viewsText = info.find(value => /观看|觀看|views?/i.test(value)) || "";
     publishedText = info.find(value => /前|ago|yesterday|today/i.test(value)) || "";
   }
@@ -252,18 +267,18 @@ function rendererCard(row, channel, playlistId, lockup) {
     durationText, viewsText, publishedText, isLive, channel: owner, playlistId });
 }
 
-function extract(raw, fallbackChannelId, playlistId, continuing) {
+function extract(raw, fallbackChannelId, playlistId, continuing, { allowPageChannel = true } = {}) {
   const meta = find(raw.metadata || raw, "channelMetadataRenderer");
   const modernHeader = find(raw.header, "pageHeaderViewModel");
   const subscriberPart = find(modernHeader?.metadata, "contentMetadataViewModel")?.metadataRows
     ?.flatMap(row => row.metadataParts || []).find(part => /订阅|訂閱|subscribers/i.test(text(part.text)));
   const oldHeader = raw.header?.c4TabbedHeaderRenderer;
-  const channel = channelCard({ channelId: fallbackChannelId || meta?.externalId,
+  const channel = allowPageChannel ? channelCard({ channelId: fallbackChannelId || meta?.externalId,
     title: meta?.title || oldHeader?.title || text(modernHeader?.title?.dynamicTextViewModel?.text),
     avatar: meta?.avatar || oldHeader?.avatar, ownerUrls: meta?.ownerUrls,
-    subscribersText: text(subscriberPart?.text || oldHeader?.subscriberCountText) });
+    subscribersText: text(subscriberPart?.text || oldHeader?.subscriberCountText) }) : channelCard({});
   const channels = new Map();
-  if (channel.channelId) channels.set(channel.channelId, channel);
+  if (allowPageChannel && channel.channelId) channels.set(channel.channelId, channel);
   const items = new Map();
   let token = "";
   const continuations = [...(raw.onResponseReceivedActions || []), ...(raw.onResponseReceivedCommands || []),
@@ -295,8 +310,9 @@ function extract(raw, fallbackChannelId, playlistId, continuing) {
   return { items: Array.from(items.values()), matchedChannels: Array.from(channels.values()), token, title };
 }
 
-async function remotePage(path, body, input, channelId = "", playlistId = "") {
-  const scope = JSON.stringify([path, body]);
+async function remotePage(path, body, input, channelId = "", playlistId = "", opts = {}) {
+  const allowPageChannel = opts.allowPageChannel !== false;
+  const scope = JSON.stringify([path, body, allowPageChannel]);
   const size = pageSize(input.pageSize);
   const page = integer(input.page) || 1;
   const cursor = String(input.cursor || "");
@@ -313,7 +329,7 @@ async function remotePage(path, body, input, channelId = "", playlistId = "") {
   for (let calls = 0; calls < 4 && pending && items.length < skip + size; calls++) {
     const priorToken = token;
     const result = extract(await inner(path, priorToken ? { continuation: priorToken } : body),
-      channelId, playlistId, Boolean(priorToken));
+      channelId, playlistId, Boolean(priorToken), { allowPageChannel });
     for (const item of result.items) {
       if (seen.has(item.videoId)) continue;
       seen.add(item.videoId);
@@ -1455,6 +1471,36 @@ const serve = {
     }
     return responseBody("WEBVTT\n\n", VTT_TYPE);
   },
+
+  async img(req = {}) {
+    const parsed = parseUrl(String(req.query?.url || "").trim());
+    if (!parsed || parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port ||
+        !IMAGE_HOST.test(parsed.hostname)) {
+      return responseBody("invalid image url", "text/plain; charset=utf-8", 400);
+    }
+    const key = "yt:img:v1:" + digest(parsed.href);
+    try {
+      const fetched = await host.cache.fetchToCache({
+        key, url: parsed.href, headers: { "User-Agent": WEB.ua },
+        ttlSec: IMG_TTL, timeoutMs: 10000, maxBytes: 4 * 1024 * 1024,
+      });
+      const rawType = String(fetched?.contentType || "").split(";")[0].trim().toLowerCase();
+      const contentType = rawType.startsWith("image/") ? rawType : "image/jpeg";
+      if (fetched?.size > 0 && fetched.size <= 1024 * 1024) {
+        const cached = await host.cache.get(key, { encoding: "base64" });
+        if (cached?.found && cached.valueBase64) {
+          try { host.cache.delete?.(key); } catch { /* route cache stores the response body */ }
+          return {
+            kind: "body", status: 200, contentType, bodyBase64: cached.valueBase64,
+            headers: { "Cache-Control": "private, max-age=" + IMG_TTL }, cacheTtlSec: IMG_TTL,
+          };
+        }
+      }
+      return { kind: "cacheFile", key, contentType, cacheTtlSec: IMG_TTL };
+    } catch {
+      return responseBody("", "text/plain; charset=utf-8", 502);
+    }
+  },
 };
 
 const actions = {
@@ -1475,8 +1521,10 @@ const actions = {
       const keyword = String(input.keyword || "").trim();
       let data;
       if (keyword) data = await keywordFeed(keyword, input);
-      else if (tab === "explore") data = await remotePage("browse", { browseId: category.channelId }, input);
-      else if (selected) data = await channelPage(selected.channelId, input);
+      else if (tab === "explore") {
+        data = await remotePage("browse", { browseId: category.channelId }, input, "", "", { allowPageChannel: false });
+        data.matchedChannels = [];
+      } else if (selected) data = await channelPage(selected.channelId, input);
       else if (local.length) data = await rssFeed(local, input);
       else data = { notice: "暂无订阅，可搜索或粘贴频道链接添加" };
       Object.assign(result, data);

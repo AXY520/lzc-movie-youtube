@@ -61,30 +61,36 @@ function createSandbox(transport, settings = {}) {
     cache: {
       get(key, options) {
         const entry = cache.get(key);
-        assert.equal(options.encoding, key.startsWith("yt:sidx:") ? "base64" : "utf8");
+        assert.equal(options.encoding, key.startsWith("yt:sidx:") || key.startsWith("yt:img:") ? "base64" : "utf8");
         if (!entry || entry.expires <= now) return { found: false };
-        return options.encoding === "base64" ? { found: true, valueBase64: asBase64(entry.bytes) } :
-          { found: true, value: entry.body };
+        return options.encoding === "base64" ? { found: true, valueBase64: asBase64(entry.bytes), contentType: entry.contentType } :
+          { found: true, value: entry.body, contentType: entry.contentType };
       },
       put(key, body, { ttlSec, contentType }) {
         assert.equal(contentType, VTT);
-        cache.set(key, { body, ttl: ttlSec, expires: now + ttlSec * 1000 });
+        cache.set(key, { body, contentType, ttl: ttlSec, expires: now + ttlSec * 1000 });
+        return { ok: true };
+      },
+      delete(key) {
+        cache.delete(key);
         return { ok: true };
       },
       async fetchToCache({ key, url, headers, ttlSec, timeoutMs, maxBytes }) {
-        assert.match(headers.Range, /^bytes=\d+-\d+$/);
+        const isRange = Boolean(headers?.Range);
+        if (isRange) assert.match(headers.Range, /^bytes=\d+-\d+$/);
         const response = await send(url, { headers, timeoutMs });
         const status = response.status;
-        if (status !== 206) {
-          ranges.push({ url, range: headers.Range, status });
+        if (isRange ? status !== 206 : (status < 200 || status >= 300)) {
+          if (isRange) ranges.push({ url, range: headers.Range, status });
           await response.body?.cancel();
           throw new Error("Upstream HTTP " + status);
         }
         const bytes = new Uint8Array(await response.arrayBuffer());
         assert.ok(bytes.length <= maxBytes);
-        ranges.push({ url, range: headers.Range, status, bytes });
-        cache.set(key, { bytes, ttl: ttlSec, expires: now + ttlSec * 1000 });
-        return { ok: true, size: bytes.length };
+        const contentType = response.headers.get("content-type") || "";
+        if (isRange) ranges.push({ url, range: headers.Range, status, bytes });
+        cache.set(key, { bytes, contentType, ttl: ttlSec, expires: now + ttlSec * 1000 });
+        return { ok: true, size: bytes.length, contentType };
       },
     },
     crypto: {
@@ -139,8 +145,10 @@ function createSandbox(transport, settings = {}) {
     async route(link, extras = {}) {
       const url = new URL(link);
       assert.equal(url.origin, "https://movie.invalid");
-      assert.equal(url.searchParams.get("sig"), "mock-signature");
-      const route = url.pathname.split("/")[4];
+      const parts = url.pathname.split("/");
+      const signed = parts[1] === "s";
+      if (signed) assert.equal(url.searchParams.get("sig"), "mock-signature");
+      const route = signed ? parts[4] : parts[5];
       const query = Object.fromEntries(url.searchParams);
       return structuredClone(await load().serve[route]({ query, ...extras }));
     },
@@ -164,12 +172,15 @@ function manifestUris(result, tag = "") {
 test("manifest declares the v2 frontend, permissions, signed routes, and secret settings", () => {
   assert.deepEqual(Object.fromEntries(["apiVersion", "id", "name", "version", "minAppVersion", "author", "repository"]
     .map(key => [key, manifest[key]])), {
-    apiVersion: "2.0", id: "lzc-movie-youtube", name: "YouTube 订阅", version: "1.0.0",
+    apiVersion: "2.0", id: "lzc-movie-youtube", name: "YouTube 订阅", version: "1.0.1",
     minAppVersion: "1.0.8", author: "AXY520", repository: "https://github.com/AXY520/lzc-movie-youtube",
   });
   assert.deepEqual(manifest.runtime, { backend: "backend.js", frontend: { entry: "frontend.mjs", style: "style.css" } });
   assert.deepEqual(manifest.permissions, ["network:private", "storage"]);
-  assert.deepEqual(manifest.contributes.serve, ["master", "media", "seg", "sub", "vtt", "stream"].map(route => ({ route, auth: "signed" })));
+  assert.deepEqual(manifest.contributes.serve, [
+    ...["master", "media", "seg", "sub", "vtt", "stream"].map(route => ({ route, auth: "signed" })),
+    { route: "img", auth: "user", cache: { scope: "user", ttlSec: 86400 } },
+  ]);
   assert.match(manifest.description, /CSV\/OPML.*4K.*AI/);
   assert.equal(manifest.uninstall.dataDescription.en, "Subscribed YouTube channels and playback resume progress");
   const defaults = {
@@ -307,6 +318,53 @@ test("browse, links and search accept lockups and legacy renderers with scoped c
   const playlist = await sandbox.action("searchVideos", { keyword: "https://www.youtube.com/playlist?list=" + PLAYLIST });
   assert.equal(playlist.items[0].playlistId, PLAYLIST);
   assert.equal(playlist.items[0].videoId, SECOND);
+});
+
+test("explore hides topic channel banner and extracts collab video authors; serve.img proxies YouTube images only", async () => {
+  const thumbBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+  const sandbox = createSandbox((url) => {
+    if (url === "https://i.ytimg.com/vi/TestVideo01/hqdefault.jpg") {
+      return new Response(thumbBytes, { status: 200, headers: { "Content-Type": "image/jpeg" } });
+    }
+    if (url === "https://i.ytimg.com/vi/LargeImg001/maxresdefault.jpg") {
+      return new Response(new Uint8Array(1024 * 1024 + 8), { status: 200, headers: { "Content-Type": "image/webp" } });
+    }
+    return json({
+      metadata: { channelMetadataRenderer: { title: "音乐", externalId: "UC-9-kyTW8ZkZNDHQJ6FgpwQ" } },
+      contents: [{
+        lockupViewModel: {
+          contentType: "LOCKUP_CONTENT_TYPE_VIDEO", contentId: VIDEO,
+          metadata: { lockupMetadataViewModel: {
+            title: { content: "Emi Blue - LOBA" },
+            metadata: { contentMetadataViewModel: { metadataRows: [
+              { metadataParts: [{ text: { content: "Emi Blue和Psycodelia Music 1" } }] },
+              { metadataParts: [{ text: { content: "2368万次观看" } }, { text: { content: "2个月前" } }] },
+            ] } },
+          } },
+          contentImage: { thumbnailViewModel: { image: { sources: [{ url: "https://i.ytimg.com/vi/TestVideo01/hqdefault.jpg" }] } } },
+        },
+      }],
+    });
+  });
+
+  const explored = await sandbox.action("listFeed", { tab: "explore", subFilter: "music" });
+  assert.deepEqual(explored.matchedChannels, []);
+  assert.equal(explored.items[0].channel.name, "Emi Blue和Psycodelia Music 1");
+
+  assert.equal((await sandbox.route("https://movie.invalid/api/plugins/lzc-movie-youtube/serve/img?url=https://evil.example/a.jpg")).status, 400);
+  assert.equal((await sandbox.route("https://movie.invalid/api/plugins/lzc-movie-youtube/serve/img?url=http://i.ytimg.com/vi/a/hqdefault.jpg")).status, 400);
+
+  const small = await sandbox.route("https://movie.invalid/api/plugins/lzc-movie-youtube/serve/img?url=" + encodeURIComponent("https://i.ytimg.com/vi/TestVideo01/hqdefault.jpg"));
+  assert.equal(small.kind, "body");
+  assert.equal(small.status, 200);
+  assert.equal(small.contentType, "image/jpeg");
+  assert.equal(small.cacheTtlSec, 86400);
+  assert.equal(small.bodyBase64, asBase64(thumbBytes));
+
+  const large = await sandbox.route("https://movie.invalid/api/plugins/lzc-movie-youtube/serve/img?url=" + encodeURIComponent("https://i.ytimg.com/vi/LargeImg001/maxresdefault.jpg"));
+  assert.equal(large.kind, "cacheFile");
+  assert.equal(large.contentType, "image/webp");
+  assert.equal(large.cacheTtlSec, 86400);
 });
 
 test("mixed RFC4180 CSV, OPML and plain channel imports deduplicate across VM instances", async () => {
@@ -696,12 +754,19 @@ test("watch, short, Shorts and live links retain playlist context, including que
 
 const liveOptions = { skip: process.env.YOUTUBE_SKIP_LIVE === "1" && "YOUTUBE_SKIP_LIVE=1", timeout: 60000 };
 
-test("live YouTube explores categories and searches videos", liveOptions, async () => {
+test("live YouTube explores categories, proxies real thumbnails and searches videos", liveOptions, async () => {
   const sandbox = createSandbox(fetch);
   const explore = await sandbox.action("listFeed", { tab: "explore", subFilter: "music", pageSize: 8 });
   assert.equal(explore.activeSubFilter, "music");
+  assert.deepEqual(explore.matchedChannels, []);
   assert.deepEqual(explore.subFilters.map(filter => filter.value), ["music", "gaming", "news", "live"]);
   assert.ok(explore.items.length > 0, explore.notice || "YouTube's Music category had no video metadata");
+  assert.ok(explore.items.every(item => item.channel.name && item.channel.name !== "音乐"),
+    "Music explore videos should use real creator names, not the topic channel name");
+  const img = await sandbox.route("https://movie.invalid/api/plugins/lzc-movie-youtube/serve/img?url=" + encodeURIComponent(explore.items[0].cover));
+  assert.equal(img.status, 200);
+  assert.match(img.contentType, /^image\//);
+  assert.ok(img.bodyBase64 && img.bodyBase64.length > 100);
   const results = await sandbox.action("searchVideos", { keyword: "Marques Brownlee smartphone review", pageSize: 8 });
   assert.ok(results.items.length > 0, results.notice || "YouTube search returned no videos");
   assert.ok(results.items.every(item => item.videoId.length === 11 && item.title));

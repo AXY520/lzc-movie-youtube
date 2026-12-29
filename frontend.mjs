@@ -55,7 +55,7 @@ const zh = {
   gaming: "游戏",
   news: "新闻",
   live: "直播",
-  searchPlaceholder: "搜索视频、频道，或粘贴 YouTube 链接或 @handle…",
+  searchPlaceholder: "搜索视频、频道、链接或 @handle",
   clearSearch: "清空搜索",
   refresh: "刷新",
   retry: "重试",
@@ -167,7 +167,7 @@ const en = {
   gaming: "Gaming",
   news: "News",
   live: "Live",
-  searchPlaceholder: "Search videos or channels, or paste a YouTube link or @handle…",
+  searchPlaceholder: "Search videos, channels, links, or @handle",
   clearSearch: "Clear search",
   refresh: "Refresh",
   retry: "Retry",
@@ -361,6 +361,8 @@ function toolbarIcon(kind) {
     : [h("circle", { cx: 7, cy: 7, r: 4.75 }), h("path", { d: "m10.7 10.7 3.3 3.3" })]);
 }
 
+const YOUTUBE_IMAGE_HOST = /^(?:i[0-9]?\.ytimg\.com|img\.youtube\.com|yt[0-9]\.googleusercontent\.com|yt[0-9]\.ggpht\.com|lh[0-9]\.googleusercontent\.com)$/i;
+
 export function register(ctx) {
   const disposeTranslations = ctx.ui.registerTranslations({ zh, en });
   const t = (key, params) => ctx.ui.t(key, params);
@@ -376,8 +378,19 @@ export function register(ctx) {
   let disposed = false;
 
   function imageUrl(rawUrl) {
-    if (!rawUrl) return "";
-    return ctx.media?.getImageProxyUrl ? ctx.media.getImageProxyUrl(rawUrl) : rawUrl;
+    const normalized = toAbsoluteHttpUrl(rawUrl);
+    if (!normalized) return "";
+    if (!ctx.plugin?.getServeUrl) return normalized;
+    try {
+      const parsed = new URL(normalized);
+      if (parsed.origin === globalThis.window?.location?.origin) return normalized;
+      if (parsed.protocol === "https:" && YOUTUBE_IMAGE_HOST.test(parsed.hostname)) {
+        return ctx.plugin.getServeUrl("img", { url: normalized });
+      }
+    } catch {
+      return normalized;
+    }
+    return normalized;
   }
 
   function message(error, fallback) {
@@ -427,10 +440,7 @@ export function register(ctx) {
       const url = toAbsoluteHttpUrl(source?.url);
       if (!url) continue;
       const id = String(source.id ?? source.videoId ?? index);
-      const rawLogo = toAbsoluteHttpUrl(source.logo);
-      const logo = rawLogo && new URL(rawLogo).origin !== globalThis.window?.location?.origin
-        ? toAbsoluteHttpUrl(imageUrl(rawLogo))
-        : rawLogo;
+      const logo = toAbsoluteHttpUrl(source.logo);
       if (index <= requestedIndex) startIndex = items.length;
       items.push({
         id,

@@ -356,6 +356,8 @@ button.yly-channel-profile:hover .yly-channel-name {
 .yly-video-card {
   position: relative;
   min-width: 0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 200px;
 }
 
 .yly-card-actions {
@@ -661,6 +663,11 @@ button.yly-channel-profile:hover .yly-channel-name {
   box-sizing: border-box;
   height: auto;
   aspect-ratio: 16 / 9;
+}
+
+.yly-video-card > [role="button"]:focus-visible > :first-child {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
 }
 
 .yly-video-overlay {

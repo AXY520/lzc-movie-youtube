@@ -181,7 +181,7 @@ function manifestUris(result, tag = "") {
 test("manifest declares the v2 frontend, permissions, signed routes, and secret settings", () => {
   assert.deepEqual(Object.fromEntries(["apiVersion", "id", "name", "version", "minAppVersion", "author", "repository"]
     .map(key => [key, manifest[key]])), {
-    apiVersion: "2.0", id: "lzc-movie-youtube", name: "YouTube 订阅", version: "1.0.4",
+    apiVersion: "2.0", id: "lzc-movie-youtube", name: "YouTube 订阅", version: "1.0.5",
     minAppVersion: "1.0.8", author: "AXY520", repository: "https://github.com/AXY520/lzc-movie-youtube",
   });
   assert.deepEqual(manifest.runtime, { backend: "backend.js", frontend: { entry: "frontend.mjs", style: "style.css" } });
@@ -332,6 +332,37 @@ test("browse, links and search accept lockups and legacy renderers with scoped c
   const playlist = await sandbox.action("searchVideos", { keyword: "https://www.youtube.com/playlist?list=" + PLAYLIST });
   assert.equal(playlist.items[0].playlistId, PLAYLIST);
   assert.equal(playlist.items[0].videoId, SECOND);
+});
+
+test("feed artwork chooses video and avatar widths and preserves dimensionless and missing thumbnail fallbacks", async () => {
+  const thumbnails = (...widths) => widths.map((width) => ({ width, url: `//i.ytimg.com/${width}.jpg` }));
+  const avatar = { sources: [240, 48, 120, 88, 192].map((width) => ({
+    width, url: `//yt3.googleusercontent.com/s${width}`,
+  })) };
+  const lockupItem = lockup(VIDEO);
+  lockupItem.lockupViewModel.contentImage.thumbnailViewModel.image = { sources: thumbnails(1280, 480, 640, 720, 1920) };
+  const cases = [
+    { entries: thumbnails(720, 1920, 600, 480), cover: "https://i.ytimg.com/600.jpg" },
+    { entries: thumbnails(1920, 426, 320, 1080), cover: "https://i.ytimg.com/320.jpg" },
+    { entries: thumbnails(160, 256, 120), cover: "https://i.ytimg.com/256.jpg" },
+    { entries: [{ url: "//i.ytimg.com/first.jpg" }, { url: "//i.ytimg.com/last.jpg" }], cover: "https://i.ytimg.com/last.jpg" },
+    { entries: [], cover: "https://i.ytimg.com/vi/ThumbTest04/hqdefault.jpg" },
+  ];
+  const sandbox = createSandbox((url) => {
+    assert.match(url, /\/youtubei\/v1\/search\?/);
+    return json({ contents: [
+      { channelRenderer: { channelId: CHANNEL, title: "MKBHD", thumbnail: avatar } },
+      lockupItem,
+      ...cases.map(({ entries }, index) => ({ videoRenderer: {
+        ...mockVideo(`ThumbTest0${index}`), thumbnail: { thumbnails: entries },
+      } })),
+    ] });
+  });
+  const result = await sandbox.action("listFeed", { keyword: "technology", pageSize: 10 });
+  assert.deepEqual(result.items.map(({ cover }) => cover), [
+    "https://i.ytimg.com/640.jpg", ...cases.map(({ cover }) => cover),
+  ]);
+  assert.equal(result.matchedChannels[0].avatar, "https://yt3.googleusercontent.com/s88");
 });
 
 test("explore hides topic channel banner and extracts collab video authors; serve.img proxies YouTube images only", async () => {

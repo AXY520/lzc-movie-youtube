@@ -984,6 +984,81 @@ test("intersection and passive scroll page the real scrolling container with req
   assert.equal(observer.target, null);
 });
 
+test("scroll bursts check the latest position once per frame and cancel pending frames when hidden, deactivated or unmounted", async (t) => {
+  const dom = useDom(t);
+  const extension = host(t, { actions: {
+    listFeed: ({ page }) => feed({ items: [video(page)], hasMore: true, nextCursor: `page-${page}` }),
+  } });
+  const page = mountPage(t, extension, dom);
+  await page.mounted;
+  page.render();
+
+  const frames = new Map();
+  const cancelled = [];
+  let nextFrame = 0;
+  const { requestAnimationFrame, cancelAnimationFrame } = globalThis;
+  globalThis.requestAnimationFrame = (callback) => {
+    const id = nextFrame++;
+    frames.set(id, callback);
+    return id;
+  };
+  globalThis.cancelAnimationFrame = (id) => {
+    cancelled.push(id);
+    frames.delete(id);
+  };
+  t.after(() => {
+    if (requestAnimationFrame === undefined) delete globalThis.requestAnimationFrame;
+    else globalThis.requestAnimationFrame = requestAnimationFrame;
+    if (cancelAnimationFrame === undefined) delete globalThis.cancelAnimationFrame;
+    else globalThis.cancelAnimationFrame = cancelAnimationFrame;
+  });
+
+  let scrollTop = 0;
+  let layoutReads = 0;
+  Object.defineProperty(dom.scroller, "scrollTop", {
+    get() { layoutReads++; return scrollTop; },
+  });
+  const { fn: scroll } = dom.listeners.get("scroll");
+  scroll();
+  scroll();
+  scrollTop = 1800;
+  scroll();
+  assert.equal(layoutReads, 0);
+  assert.deepEqual([...frames.keys()], [0]);
+  const frame = frames.get(0);
+  frames.delete(0);
+  frame();
+  await waitForRender();
+  assert.equal(layoutReads, 1);
+  assert.deepEqual(extension.requests("listFeed").map(({ page }) => page), [1, 2]);
+
+  scroll();
+  dom.stack.ariaHidden = true;
+  dom.mutations.at(-1).callback();
+  scroll();
+  assert.deepEqual(cancelled, [1]);
+  assert.equal(frames.size, 0);
+  dom.stack.ariaHidden = false;
+  dom.mutations.at(-1).callback();
+  await waitForRender();
+
+  scroll();
+  page.deactivated.forEach((hook) => hook());
+  scroll();
+  assert.deepEqual(cancelled, [1, 2]);
+  assert.equal(frames.size, 0);
+  await Promise.all(page.activated.map((hook) => hook()));
+
+  scroll();
+  assert.deepEqual([...frames.keys()], [3]);
+  page.unmount();
+  assert.deepEqual(cancelled, [1, 2, 3]);
+  assert.equal(frames.size, 0);
+  assert.equal(dom.listeners.has("scroll"), false);
+  assert.equal(layoutReads, 1);
+  assert.equal(extension.requests("listFeed").length, 2);
+});
+
 test("an obsolete append cannot overwrite results from a newer tab", async (t) => {
   const dom = useDom(t);
   let finish;
@@ -1059,6 +1134,37 @@ test("KeepAlive reads current settings on activation and retries empty snapshots
   await restored.mounted;
   assert.equal(extension.requests("listFeed").length, 4);
   assert.deepEqual(cardNodes(restored.render()).map(({ props }) => props.item), [video(5)]);
+});
+
+test("cards share compact number formatters across renders and use a separate formatter for each locale", (t) => {
+  const NumberFormat = Intl.NumberFormat;
+  const formatter = t.mock.method(Intl, "NumberFormat", function (locale, options) {
+    return new NumberFormat(locale, options);
+  });
+  const en = host(t, { lang: "en" }).result.homeSections[0].itemComponent;
+  const zh = host(t, { lang: "zh" }).result.homeSections[0].itemComponent;
+  const item = { ...video(1), views: 123_000 };
+  const english = cardRender(setup(en, { item }).render());
+  const chinese = cardRender(setup(zh, { item }).render());
+  const subtitle = (render) => component(render(), "TileCard").props.subtitle;
+  const chineseCount = new NumberFormat("zh-CN", { notation: "compact" }).format(item.views);
+  const chineseSubtitle = `${channel.name} · ${chineseCount} 次观看 · ${item.publishedText}`;
+  assert.match(subtitle(english), /123K views/);
+  assert.match(subtitle(english), /123K views/);
+  assert.match(subtitle(cardRender(setup(en, { item: { ...video(2), views: 456_000 } }).render())), /456K views/);
+  assert.equal(subtitle(chinese), chineseSubtitle);
+  assert.equal(subtitle(chinese), chineseSubtitle);
+  assert.match(subtitle(english), /123K views/);
+  assert.deepEqual(formatter.mock.calls.map(({ arguments: args }) => args), [
+    ["en", { notation: "compact" }], ["zh-CN", { notation: "compact" }],
+  ]);
+});
+
+test("video cards isolate offscreen rendering and keep the keyboard outline inside the card", () => {
+  const cardRule = css.match(/\.yly-video-card\s*\{([^}]+)\}/)?.[1] ?? "";
+  assert.match(cardRule, /content-visibility:\s*auto;/);
+  assert.match(cardRule, /contain-intrinsic-size:\s*auto 200px;/);
+  assert.match(css, /\.yly-video-card > \[role="button"\]:focus-visible > :first-child\s*\{[^}]*outline-offset:\s*-2px;/);
 });
 
 test("cards proxy covers and pass absolute playback URLs, 30 entries, and live progress without headers", async (t) => {
@@ -1137,6 +1243,9 @@ test("details proxy artwork, select an episode and send quality, codec, language
   assert.match(text(render()), /AI 双语字幕已启用.*望远镜拍摄记录.*星空教程/);
   assert.equal(byClass(render(), "yly-video-thumb").props.src, "/api/plugins/lzc-movie-youtube/serve/img?url=" + encodeURIComponent(main.cover));
   assert.equal(byClass(render(), "yly-channel-avatar").props.src, "/api/plugins/lzc-movie-youtube/serve/img?url=" + encodeURIComponent(channel.avatar));
+  assert.equal(byClass(render(), "yly-video-thumb").props.decoding, "async");
+  assert.equal(byClass(render(), "yly-channel-avatar").props.decoding, "async");
+  assert.equal(byClass(render(), "yly-channel-avatar").props.loading, "lazy");
   await button(render(), "订阅").props.onClick();
   assert.equal(button(render(), "已订阅").props["aria-pressed"], true);
 

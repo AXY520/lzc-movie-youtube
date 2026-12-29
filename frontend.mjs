@@ -437,6 +437,17 @@ function formatDuration(value) {
   return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}` : `${minutes}:${rest}`;
 }
 
+const compactNumberFormats = new Map();
+
+function formatCompactNumber(value, locale) {
+  let formatter = compactNumberFormats.get(locale);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, { notation: "compact" });
+    compactNumberFormats.set(locale, formatter);
+  }
+  return formatter.format(value);
+}
+
 function findScrollParent(element) {
   for (let parent = element?.parentElement; parent && parent !== document.body && parent !== document.documentElement; parent = parent.parentElement) {
     if (["auto", "scroll", "overlay"].includes(window.getComputedStyle(parent).overflowY)) return parent;
@@ -692,7 +703,7 @@ export function register(ctx) {
     const meta = [channel.handle && channel.handle !== name && channel.handle, channel.subscribersText].filter(Boolean).join(" · ");
     return [
       avatar
-        ? h("img", { class: "yly-channel-avatar", src: avatar, alt: "", loading: "lazy", referrerpolicy: "no-referrer" })
+        ? h("img", { class: "yly-channel-avatar", src: avatar, alt: "", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" })
         : h("span", { class: "yly-channel-avatar", "aria-hidden": "true" }, Array.from(name.replace(/^@/, ""))[0]),
       h("span", { class: "yly-channel-info" }, [
         h("span", { class: "yly-channel-name", title: name }, name),
@@ -1140,7 +1151,7 @@ export function register(ctx) {
         }
         return h("div", { class: "yly-dialog" }, [
           h("div", { class: "yly-video-banner" }, [
-            cover ? h("img", { class: "yly-video-thumb", src: cover, alt: "", referrerpolicy: "no-referrer" }) : null,
+            cover ? h("img", { class: "yly-video-thumb", src: cover, alt: "", decoding: "async", referrerpolicy: "no-referrer" }) : null,
             h("div", { class: "yly-video-info" }, [
               h("div", { class: "yly-video-title" }, current.title || props.video.title),
               channel ? h("div", { class: "yly-video-owner" }, [
@@ -1232,7 +1243,7 @@ export function register(ctx) {
         const canRemove = id && props.onRemoveWatchLater && auth.value?.loggedIn;
         const progress = progressFor(video);
         const views = video.views > 0
-          ? t("viewCount", { count: new Intl.NumberFormat(t("numberLocale"), { notation: "compact" }).format(video.views) })
+          ? t("viewCount", { count: formatCompactNumber(video.views, t("numberLocale")) })
           : video.viewsText;
         const metadata = [video.channel?.name, views, video.publishedText].filter(Boolean).join(" · ");
         return h("div", { class: "yly-video-card" }, [
@@ -1336,6 +1347,7 @@ export function register(ctx) {
       let composing = false;
       let scrollParent;
       let scrollTarget;
+      let scrollFrame;
       let scrollObserver;
       let pageObserver;
       let stackPage;
@@ -1374,8 +1386,22 @@ export function register(ctx) {
         void loadFeed({ append: true });
       }
 
+      function checkScroll() {
+        scrollFrame = undefined;
+        if (canUsePage() && nearBottom()) maybeLoadMore();
+      }
+
       function onScroll() {
-        if (nearBottom()) maybeLoadMore();
+        if (scrollFrame != null || !canUsePage()) return;
+        if (typeof globalThis.requestAnimationFrame === "function" && typeof globalThis.cancelAnimationFrame === "function") {
+          scrollFrame = globalThis.requestAnimationFrame(checkScroll);
+        } else checkScroll();
+      }
+
+      function cancelScrollFrame() {
+        if (scrollFrame == null) return;
+        globalThis.cancelAnimationFrame(scrollFrame);
+        scrollFrame = undefined;
       }
 
       async function loadFeed({ append = false, clear = false, forceRefresh = false } = {}) {
@@ -1608,6 +1634,7 @@ export function register(ctx) {
               const nowHidden = hidden();
               const returning = wasHidden && !nowHidden;
               wasHidden = nowHidden;
+              if (nowHidden) cancelScrollFrame();
               if (returning) void checkOnOpen();
             });
             pageObserver.observe(stackPage, { attributes: true, attributeFilter: ["class", "aria-hidden"] });
@@ -1622,10 +1649,12 @@ export function register(ctx) {
       });
       onDeactivated(() => {
         active = false;
+        cancelScrollFrame();
         if (openChannelOnPage === openChannel) openChannelOnPage = undefined;
       });
       onBeforeUnmount(() => {
         mounted = false;
+        cancelScrollFrame();
         requestSeq++;
         stopDebounce();
         if (openChannelOnPage === openChannel) openChannelOnPage = undefined;

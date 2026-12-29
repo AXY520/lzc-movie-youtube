@@ -1,13 +1,13 @@
 # YouTube 订阅
 
-懒猫影视 v2 插件，版本 **1.0.4**，需要懒猫影视 **1.0.8** 或更新版本。微服需能访问 YouTube 和 Google 视频 CDN。访客可以探索和搜索公开内容，也可以导入自己的 YouTube 网站 Cookie，启用个性化推荐、官方订阅和片单。播放可用性取决于片源、地区和微服网络。
+懒猫影视 v2 插件，版本 **1.0.5**，需要懒猫影视 **1.0.8** 或更新版本。微服需能访问 YouTube 和 Google 视频 CDN。访客可以探索和搜索公开内容，也可以导入自己的 YouTube 网站 Cookie，启用个性化推荐、官方订阅和片单。播放可用性取决于片源、地区和微服网络。
 
 ## 安装
 
 将项目中的四个运行文件放在 ZIP 根目录，然后在懒猫影视的「插件管理 → 安装插件」中上传。
 
 ```sh
-zip /tmp/lzc-movie-youtube-v1.0.4.zip plugin.json backend.js frontend.mjs style.css
+zip /tmp/lzc-movie-youtube-v1.0.5.zip plugin.json backend.js frontend.mjs style.css
 ```
 
 ## 浏览频道

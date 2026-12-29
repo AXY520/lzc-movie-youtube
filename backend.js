@@ -114,9 +114,21 @@ function text(value) {
   return value?.simpleText ?? value?.content ?? value?.runs?.map(run => run.text || "").join("") ?? "";
 }
 
-function image(value) {
+function image(value, { avatar = false } = {}) {
   const entries = value?.thumbnails || value?.sources || [];
-  const url = entries[entries.length - 1]?.url || "";
+  const minWidth = avatar ? 88 : 320;
+  let preferred;
+  let smallest;
+  let largest;
+  for (const entry of entries) {
+    const width = entry?.width;
+    if (!Number.isFinite(width) || width <= 0) continue;
+    if (!largest || width > largest.width) largest = entry;
+    if (width >= minWidth && (!smallest || width < smallest.width)) smallest = entry;
+    if (!avatar && width >= 480 && width <= 720 &&
+        (!preferred || Math.abs(width - 640) < Math.abs(preferred.width - 640))) preferred = entry;
+  }
+  const url = (preferred || smallest || largest || entries[entries.length - 1])?.url || "";
   return url.startsWith("//") ? "https:" + url : /^https?:\/\//i.test(url) ? url : "";
 }
 
@@ -378,7 +390,7 @@ function accountProfile(raw) {
   return {
     name: text(selected?.accountName || selected?.channelName),
     handle: handleFrom(text(selected?.channelHandle || selected?.handle)),
-    avatar: image(selected?.accountPhoto || selected?.accountAvatar),
+    avatar: image(selected?.accountPhoto || selected?.accountAvatar, { avatar: true }),
   };
 }
 
@@ -411,7 +423,7 @@ function channelCard(row = {}) {
   const channelId = id(row.channelId || row.externalId || row.navigationEndpoint?.browseEndpoint?.browseId, CHANNEL_ID);
   return {
     id: channelId, channelId, name: text(row.name || row.title) || handle || channelId,
-    avatar: typeof row.avatar === "string" ? row.avatar : image(row.avatar || row.thumbnail),
+    avatar: typeof row.avatar === "string" ? row.avatar : image(row.avatar || row.thumbnail, { avatar: true }),
     handle, subscribersText: text(row.subscribersText || row.videoCountText || row.subscriberCountText),
   };
 }
@@ -469,7 +481,7 @@ function rendererCard(row, channel, playlistId, kind) {
     const rows = meta?.metadata?.contentMetadataViewModel?.metadataRows || meta?.metadataRows || [];
     const parts = rows.flatMap(entry => entry.metadataParts || []);
     const avatarEndpoint = find(meta?.image, "browseEndpoint");
-    const avatar = image(meta?.image?.decoratedAvatarViewModel?.avatar?.avatarViewModel?.image || meta?.image);
+    const avatar = image(meta?.image?.decoratedAvatarViewModel?.avatar?.avatarViewModel?.image || meta?.image, { avatar: true });
     const byline = parts.find(part => find(part, "browseEndpoint")?.browseId?.startsWith("UC"));
     const info = parts.map(part => text(part.text)).filter(Boolean);
     const isMetaStat = value => /观看|觀看|views?|前|ago|yesterday|today|直播|live|watching|首播|premiere/i.test(value);
